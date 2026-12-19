@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import handleResponse from "../utils/helper.js";
 import { sendSmsIndiaHubOtp } from "../services/smsIndiaHubService.js";
 import { generateOTP, useRealSMS } from "../utils/otp.js";
+import { isTestPhone } from "../services/otpAuthService.js";
 import { uploadToCloudinary } from "../services/mediaService.js";
 import { clearRiderPresence } from "../services/firebaseService.js";
 
@@ -124,13 +125,15 @@ export const loginDelivery = async (req, res) => {
             return handleResponse(res, 404, "Delivery partner not found");
         }
 
-        let otp = useRealSMS() ? generateOTP() : "1234";
+        // Numbers listed in TEST_PHONES always use the fixed mock OTP 1234.
+        const sendRealOtp = useRealSMS() && !isTestPhone(phone);
+        let otp = sendRealOtp ? generateOTP() : "1234";
 
         delivery.otp = otp;
         delivery.otpExpiry = Date.now() + 10 * 60 * 1000;
         await delivery.save();
 
-        if (useRealSMS()) {
+        if (sendRealOtp) {
             await sendSmsIndiaHubOtp({ phone, otp });
         }
 
@@ -159,9 +162,9 @@ export const verifyDeliveryOTP = async (req, res) => {
         }
 
         const isReal = useRealSMS();
-        const isValid = isReal
+        const isValid = (isTestPhone(phone) && otp === "1234") || (isReal
           ? delivery.otp === otp && delivery.otpExpiry > Date.now()
-          : otp === "1234" || (delivery.otp === otp && delivery.otpExpiry > Date.now());
+          : otp === "1234" || (delivery.otp === otp && delivery.otpExpiry > Date.now()));
 
         if (!isValid) {
             return handleResponse(res, 400, "Invalid or expired OTP");
