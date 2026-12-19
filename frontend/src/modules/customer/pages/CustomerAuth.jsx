@@ -11,7 +11,7 @@ const CustomerAuth = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const [isLogin, setIsLogin] = useState(location.pathname !== '/signup');
-    const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email'
+    const [authMethod, setAuthMethod] = useState('email'); // 'phone' | 'email' (email-only for now)
     const [isLoading, setIsLoading] = useState(false);
     const [showOtp, setShowOtp] = useState(false);
     const [timer, setTimer] = useState(0);
@@ -289,7 +289,7 @@ const CustomerAuth = () => {
                         </div>
 
                         {/* Phone / Email Toggle Switch */}
-                        <div className="mb-4 p-1 bg-gray-100/80 rounded-2xl flex items-center gap-1 border border-gray-200/60">
+                        <div className="hidden mb-4 p-1 bg-gray-100/80 rounded-2xl items-center gap-1 border border-gray-200/60">
                             <button
                                 type="button"
                                 onClick={() => setAuthMethod('phone')}
