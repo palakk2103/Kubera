@@ -2,10 +2,10 @@ import React from 'react';
 import { User, Mail, Phone } from 'lucide-react';
 
 const ContactDetailCard = ({ className = '', title = 'Official Contact Details' }) => {
-    const contactPerson = 'Aahar jain';
-    const contactEmail = 'aaharjain@gmail.com';
-    const contactPhone = '+91 9806380757';
-    const rawPhone = '+919806380757';
+    const contactPerson = 'Yogesh Thakkar';
+    const contactEmail = 'thekuberrashoppees@gmail.com';
+    const contactPhone = '+91 99797 13366';
+    const rawPhone = '+919979713366';
 
     return (
         <div 

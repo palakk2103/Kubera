@@ -84,7 +84,7 @@ const ProductDetailSheet = () => {
     const { showToast } = useToast();
     const { settings } = useSettings();
     const { currentLocation } = useAppLocation();
-    const supportEmail = settings?.supportEmail || 'support@example.com';
+    const supportEmail = settings?.supportEmail || 'thekuberrashoppees@gmail.com';
 
     // Controls for sheet animation
     const controls = useAnimation();

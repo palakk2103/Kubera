@@ -23,9 +23,10 @@ const SupportPage = () => {
     const appName = settings?.appName || 'Aahar Jain';
     
     // Explicit requested contact details
-    const contactName = "Aahar jain";
-    const contactEmail = "aaharjain@gmail.com";
-    const contactPhone = "9806380757";
+    const contactName = "Yogesh Thakkar";
+    const contactEmail = "thekuberrashoppees@gmail.com";
+    const contactPhone = "99797 13366";
+    const rawPhone = "9979713366";
 
     const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
     const [ticketLoading, setTicketLoading] = useState(false);
@@ -132,7 +133,7 @@ const SupportPage = () => {
                         badgeBg="bg-blue-50/80 border-blue-100 text-blue-700" 
                         label="Call Us" 
                         sub={`+91 ${contactPhone}`} 
-                        href={`tel:+91${contactPhone}`}
+                        href={`tel:+91${rawPhone}`}
                     />
                     <ContactCard 
                         emoji="✉️" 

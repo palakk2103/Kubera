@@ -101,12 +101,12 @@ const Footer = () => {
                             <li className="flex items-center gap-3 md:gap-5 group">
                                 <div className="hidden md:flex h-12 w-12 rounded-xl bg-white/10 items-center justify-center text-white transition-all shrink-0 group-hover:opacity-90"><Phone size={22} /></div>
                                 <Phone className="shrink-0 md:hidden" size={18} style={{ color: primaryColor }} />
-                                <a href="tel:+919806380757" className="md:text-base text-white font-bold hover:text-emerald-300 transition-colors">+91 9806380757</a>
+                                <a href="tel:+919979713366" className="md:text-base text-white font-bold hover:text-emerald-300 transition-colors">+91 99797 13366</a>
                             </li>
                             <li className="flex items-center gap-3 md:gap-5 group">
                                 <div className="hidden md:flex h-12 w-12 rounded-xl bg-white/10 items-center justify-center text-white transition-all shrink-0 group-hover:opacity-90"><Mail size={22} /></div>
                                 <Mail className="shrink-0 md:hidden" size={18} style={{ color: primaryColor }} />
-                                <a href="mailto:Nikhilkarera@gmail.com" className="md:text-base text-white font-medium hover:text-emerald-300 transition-colors">Nikhilkarera@gmail.com</a>
+                                <a href="mailto:thekuberrashoppees@gmail.com" className="md:text-base text-white font-medium hover:text-emerald-300 transition-colors">thekuberrashoppees@gmail.com</a>
                             </li>
                         </ul>
                     </div>
