@@ -82,7 +82,7 @@ export async function reserveStockForItems({
       [
         {
           product: item.productId,
-          seller: item.warehouseId ? undefined : sellerId,
+          seller: (item.warehouseId || !sellerId || sellerId === "admin") ? undefined : sellerId,
           warehouseId: item.warehouseId ? item.warehouseId : undefined,
           type: stockType,
           quantity: -item.quantity,

@@ -489,7 +489,7 @@ export async function placeOrderAtomic({
 
       const sellerLowStockAlerts = await reserveStockForItems({
         items: entry.items,
-        sellerId: entry.sellerId,
+        sellerId: entry.actualSellerId || null,
         orderId,
         session,
         paymentMode,
