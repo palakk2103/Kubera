@@ -1,10 +1,17 @@
-import { Client } from "@googlemaps/google-maps-services-js";
-import polyline from "@mapbox/polyline";
 import { getRedisClient } from "../config/redis.js";
 import { writeRoutePolyline, getRoutePolyline } from "./firebaseService.js";
 import { distanceMeters } from "../utils/geoUtils.js";
 
-const client = new Client({});
+const ROUTES_API_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const ROUTES_FIELD_MASK =
+  "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.viewport";
+
+const TRAVEL_MODE_MAP = {
+  driving: "DRIVE",
+  walking: "WALK",
+  bicycling: "BICYCLE",
+  transit: "TRANSIT",
+};
 
 const ROUTE_CACHE_TTL_SEC = () =>
   parseInt(process.env.ROUTE_CACHE_TTL_SEC || "900", 10);
@@ -20,55 +27,32 @@ function cacheKey(origin, dest, mode) {
   return `route:v4:${roundCoord(origin.lat)},${roundCoord(origin.lng)}:${roundCoord(dest.lat)},${roundCoord(dest.lng)}:${mode}`;
 }
 
-/** Directions step polyline — tolerate string or `{ points }` shapes. */
-function stepEncodedPolyline(step) {
-  if (!step || typeof step !== "object") return null;
-  const p = step.polyline;
-  if (typeof p === "string") return p;
-  if (p && typeof p.points === "string") return p.points;
-  return null;
+/** Parse Routes API v2 duration string (e.g. "345s") into integer seconds. */
+function parseDurationSeconds(durationStr) {
+  if (typeof durationStr === "number" && Number.isFinite(durationStr)) {
+    return Math.round(durationStr);
+  }
+  if (typeof durationStr !== "string") return null;
+  const match = durationStr.match(/^(\d+(?:\.\d+)?)s$/);
+  return match ? Math.round(Number(match[1])) : null;
 }
 
-/**
- * `overview_polyline` is heavily simplified: decoded points can be kilometers
- * apart, so maps draw long straight "chords" across blocks (looks like a second
- * route). Prefer merging each step's polyline — full road geometry.
- * Iterates all legs (multi-waypoint routes).
- */
-function mergeRouteStepPolylines(route) {
-  const legs = route?.legs;
-  if (!Array.isArray(legs) || legs.length === 0) return null;
-  const coords = [];
-  for (const leg of legs) {
-    if (!leg?.steps?.length) continue;
-    for (const step of leg.steps) {
-      const enc = stepEncodedPolyline(step);
-      if (!enc || typeof enc !== "string") continue;
-      let part;
-      try {
-        part = polyline.decode(enc);
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(part) || part.length === 0) continue;
-      for (const pair of part) {
-        if (!Array.isArray(pair) || pair.length < 2) continue;
-        if (coords.length === 0) {
-          coords.push(pair);
-          continue;
-        }
-        const prev = coords[coords.length - 1];
-        if (prev[0] === pair[0] && prev[1] === pair[1]) continue;
-        coords.push(pair);
-      }
-    }
-  }
-  if (coords.length < 2) return null;
-  try {
-    return polyline.encode(coords);
-  } catch {
+/** Convert Routes API v2 viewport ({ low, high }) to legacy-compatible bounds. */
+function viewportToBounds(viewport) {
+  const low = viewport?.low;
+  const high = viewport?.high;
+  if (
+    typeof low?.latitude !== "number" ||
+    typeof low?.longitude !== "number" ||
+    typeof high?.latitude !== "number" ||
+    typeof high?.longitude !== "number"
+  ) {
     return null;
   }
+  return {
+    southwest: { lat: low.latitude, lng: low.longitude },
+    northeast: { lat: high.latitude, lng: high.longitude },
+  };
 }
 
 /**
@@ -115,8 +99,8 @@ function isRouteCacheCompatible(cached, origin, dest, phase, mode) {
 }
 
 /**
- * Returns { polyline, bounds, distanceMeters, degraded } from Directions API with Redis + Firebase cache.
- * Requires GOOGLE_MAPS_API_KEY and Directions API enabled in Google Cloud (billing on).
+ * Returns { polyline, bounds, distanceMeters, degraded } from Routes API (New) with Redis + Firebase cache.
+ * Requires GOOGLE_MAPS_API_KEY and Routes API enabled in Google Cloud (billing on).
  * Does not cache failed or empty routes so fixing the key takes effect immediately.
  * 
  * @param {Object} origin - { lat, lng }
@@ -172,37 +156,47 @@ export async function getCachedRoute(origin, dest, mode = "driving", orderId = n
   }
 
   try {
-    const resp = await client.directions({
-      params: {
-        origin: `${origin.lat},${origin.lng}`,
-        destination: `${dest.lat},${dest.lng}`,
-        mode,
-        key: apiKey,
+    const travelMode = TRAVEL_MODE_MAP[mode] || "DRIVE";
+    const resp = await fetch(ROUTES_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": ROUTES_FIELD_MASK,
       },
-      timeout: 10000,
+      body: JSON.stringify({
+        origin: {
+          location: { latLng: { latitude: origin.lat, longitude: origin.lng } },
+        },
+        destination: {
+          location: { latLng: { latitude: dest.lat, longitude: dest.lng } },
+        },
+        travelMode,
+        polylineQuality: "HIGH_QUALITY",
+      }),
+      signal: AbortSignal.timeout(10000),
     });
 
-    const status = resp.data?.status;
-    if (status && status !== "OK") {
+    if (!resp.ok) {
       return degradedPayload();
     }
 
-    const route = resp.data.routes?.[0];
-    const leg = route?.legs?.[0];
-    const mergedFromSteps = mergeRouteStepPolylines(route);
-    const polyline =
-      mergedFromSteps || route?.overview_polyline?.points || null;
-    const distanceMeters = leg?.distance?.value ?? null;
-    const duration = leg?.duration?.value ?? null;
+    const data = await resp.json();
+    const route = data?.routes?.[0];
+    const encodedPolyline = route?.polyline?.encodedPolyline || null;
+    const distanceMetersVal =
+      typeof route?.distanceMeters === "number" ? route.distanceMeters : null;
+    const duration = parseDurationSeconds(route?.duration);
+    const bounds = viewportToBounds(route?.viewport);
 
-    if (!polyline) {
+    if (!encodedPolyline) {
       return degradedPayload();
     }
 
     const payload = {
-      polyline,
-      bounds: route?.bounds || null,
-      distanceMeters,
+      polyline: encodedPolyline,
+      bounds,
+      distanceMeters: distanceMetersVal,
       duration,
       degraded: false,
       source: 'api',
@@ -222,13 +216,13 @@ export async function getCachedRoute(origin, dest, mode = "driving", orderId = n
     if (orderId) {
       try {
         await writeRoutePolyline(orderId, {
-          polyline,
+          polyline: encodedPolyline,
           phase,
           origin,
           destination: dest,
           mode,
-          bounds: route?.bounds || null,
-          distance: distanceMeters,
+          bounds,
+          distance: distanceMetersVal,
           duration,
         });
       } catch {

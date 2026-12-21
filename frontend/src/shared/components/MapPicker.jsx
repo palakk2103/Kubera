@@ -3,12 +3,16 @@ import {
   GoogleMap,
   useJsApiLoader,
   Marker,
-  Autocomplete,
 } from "@react-google-maps/api";
 import { Search, MapPin, Navigation, Loader2 } from "lucide-react";
 import Modal from "./ui/Modal";
 import Button from "./ui/Button";
 import Input from "./ui/Input";
+import {
+  createPlacesSessionToken,
+  fetchPlaceAutocomplete,
+  fetchPlaceDetails,
+} from "../../core/services/placesNewService";
 
 /** @type {import("@react-google-maps/api").Libraries} */
 const libraries = ["places"];
@@ -79,8 +83,11 @@ const MapPicker = ({
   const [radius, setRadius] = useState(initialRadius);
   const [address, setAddress] = useState("");
   const [isGeocoding, setIsGeocoding] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [predictions, setPredictions] = useState([]);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const mapRef = useRef(null);
-  const autocompleteRef = useRef(null);
+  const sessionTokenRef = useRef(null);
   const circleRef = useRef(null);
 
   const clearCircleOverlay = useCallback(() => {
@@ -108,7 +115,13 @@ const MapPicker = ({
   }, [initialLocation]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSearchInput("");
+      setPredictions([]);
+      setIsSearchOpen(false);
+      sessionTokenRef.current = null;
+      return;
+    }
 
     setRadius(initialRadius);
 
@@ -144,19 +157,59 @@ const MapPicker = ({
     setMarker(newPos);
   }, [clearCircleOverlay]);
 
-  const handlePlaceChanged = () => {
-    if (autocompleteRef.current) {
-      const place = autocompleteRef.current.getPlace();
-      if (place.geometry) {
-        clearCircleOverlay();
-        const newPos = {
-          lat: place.geometry.location.lat(),
-          lng: place.geometry.location.lng(),
-        };
-        setCenter(newPos);
-        setMarker(newPos);
-        setAddress(place.formatted_address || "");
+  useEffect(() => {
+    const query = searchInput.trim();
+    if (!isOpen || !isSearchOpen || query.length < 3) {
+      setPredictions([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        if (!sessionTokenRef.current) {
+          sessionTokenRef.current = createPlacesSessionToken();
+        }
+        const results = await fetchPlaceAutocomplete(query, {
+          regionCodes: ["in"],
+          sessionToken: sessionTokenRef.current,
+          maxResults: 5,
+          signal: controller.signal,
+        });
+        setPredictions(results);
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          setPredictions([]);
+        }
       }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen, isSearchOpen, searchInput]);
+
+  const handleSelectPrediction = async (prediction) => {
+    if (!prediction?.place_id) return;
+    try {
+      const details = await fetchPlaceDetails(prediction.place_id, {
+        sessionToken: sessionTokenRef.current,
+      });
+      clearCircleOverlay();
+      const newPos = {
+        lat: details.latitude,
+        lng: details.longitude,
+      };
+      setCenter(newPos);
+      setMarker(newPos);
+      setAddress(details.formattedAddress || prediction.description || "");
+      setSearchInput(prediction.description || details.formattedAddress || "");
+      setPredictions([]);
+      setIsSearchOpen(false);
+      sessionTokenRef.current = null;
+    } catch {
+      // ignore selection error
     }
   };
 
@@ -316,21 +369,47 @@ const MapPicker = ({
         <div className="flex gap-2">
           <div className="relative flex-1">
             {isLoaded && (
-              <Autocomplete
-                onLoad={(ref) => (autocompleteRef.current = ref)}
-                onPlaceChanged={handlePlaceChanged}
-                options={{
-                  componentRestrictions: { country: "IN" },
-                  fields: ["geometry", "formatted_address"],
-                }}>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-                  <Input
-                    placeholder="Search for your shop area..."
-                    className="pl-10"
-                  />
-                </div>
-              </Autocomplete>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+                <Input
+                  placeholder="Search for your shop area..."
+                  className="pl-10"
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    setIsSearchOpen(true);
+                  }}
+                  onFocus={() => setIsSearchOpen(true)}
+                  onBlur={() => {
+                    setTimeout(() => setIsSearchOpen(false), 150);
+                  }}
+                />
+                {isSearchOpen && predictions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 max-h-56 overflow-y-auto">
+                    {predictions.map((prediction) => (
+                      <button
+                        key={prediction.place_id}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSelectPrediction(prediction)}
+                        className="w-full px-3 py-2 text-left hover:bg-gray-50 border-b last:border-b-0 border-gray-100 flex items-start gap-2">
+                        <MapPin className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-800 truncate">
+                            {prediction.structured_formatting?.main_text ||
+                              prediction.description}
+                          </p>
+                          {prediction.structured_formatting?.secondary_text && (
+                            <p className="text-xs text-gray-500 truncate">
+                              {prediction.structured_formatting.secondary_text}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <Button

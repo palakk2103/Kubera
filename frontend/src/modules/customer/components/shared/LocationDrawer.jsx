@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { X, Search, MapPin, Plus, Home, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "../../context/LocationContext";
-import { loadGoogleMaps } from "../../../../core/services/googleMapsLoader";
+import {
+  createPlacesSessionToken,
+  fetchPlaceAutocomplete,
+  fetchPlaceDetails,
+} from "../../../../core/services/placesNewService";
 import { customerApi } from "../../services/customerApi";
 import { getCachedGeocode, setCachedGeocode } from "@/core/utils/geocodeCache";
 
@@ -28,9 +32,6 @@ const LocationDrawer = ({ isOpen, onClose }) => {
   const MAX_SUGGESTIONS = 5;
   const CACHE_TTL_MS = 3 * 60 * 1000;
 
-  const mapsReadyRef = React.useRef(false);
-  const autocompleteServiceRef = React.useRef(null);
-  const geocoderRef = React.useRef(null);
   const latestPlacesRequestRef = React.useRef(0);
   const autocompleteSessionTokenRef = React.useRef(null);
   const placesCacheRef = React.useRef(new Map());
@@ -40,45 +41,26 @@ const LocationDrawer = ({ isOpen, onClose }) => {
   }, []);
 
   const getAutocompleteSessionToken = React.useCallback(() => {
-    if (
-      !autocompleteSessionTokenRef.current &&
-      window.google?.maps?.places?.AutocompleteSessionToken
-    ) {
-      autocompleteSessionTokenRef.current =
-        new window.google.maps.places.AutocompleteSessionToken();
+    if (!autocompleteSessionTokenRef.current) {
+      autocompleteSessionTokenRef.current = createPlacesSessionToken();
     }
     return autocompleteSessionTokenRef.current;
   }, []);
 
   const getComponent = React.useCallback((components, types) => {
-    return components?.find((c) => types.every((t) => c.types.includes(t)))
-      ?.long_name;
+    const match = components?.find((c) =>
+      types.every((t) => c.types?.includes(t)),
+    );
+    return match?.longText || match?.long_name;
   }, []);
 
   const initGooglePlaces = React.useCallback(async () => {
-    if (mapsReadyRef.current) return true;
-
     const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
     if (!apiKey) {
       setPlacesError("Google Maps API key is missing");
       return false;
     }
-
-    try {
-      await loadGoogleMaps(apiKey);
-      if (!window.google?.maps?.places) {
-        setPlacesError("Google Places library is unavailable");
-        return false;
-      }
-      autocompleteServiceRef.current =
-        new window.google.maps.places.AutocompleteService();
-      geocoderRef.current = new window.google.maps.Geocoder();
-      mapsReadyRef.current = true;
-      return true;
-    } catch (err) {
-      setPlacesError(err?.message || "Unable to load Google search");
-      return false;
-    }
+    return true;
   }, []);
 
   // Close drawer when location is successfully fetched
@@ -177,38 +159,28 @@ const LocationDrawer = ({ isOpen, onClose }) => {
   };
 
   const handleSelectPlace = React.useCallback(
-    (prediction) => {
-      const geocoder = geocoderRef.current;
-      if (!geocoder || !prediction?.place_id) return;
+    async (prediction) => {
+      if (!prediction?.place_id) return;
 
-      geocoder.geocode({ placeId: prediction.place_id }, (results, status) => {
-        if (status !== "OK" || !Array.isArray(results) || !results[0]) {
-          setPlacesError("Could not resolve selected location");
-          return;
-        }
+      try {
+        const details = await fetchPlaceDetails(prediction.place_id, {
+          sessionToken: getAutocompleteSessionToken(),
+        });
 
-        const result = results[0];
-        const geometry = result.geometry?.location;
-        const components = result.address_components || [];
-
-        if (!geometry) {
-          setPlacesError("Location coordinates not available");
-          return;
-        }
-
+        const components = details.addressComponents || [];
         const city = getComponent(components, ["locality"]);
         const state = getComponent(components, ["administrative_area_level_1"]);
         const pincode = getComponent(components, ["postal_code"]);
 
         updateLocation(
           {
-            name: result.formatted_address || prediction.description,
+            name: details.formattedAddress || prediction.description,
             time: "12-15 mins",
             city: city || currentLocation.city,
             state: state || currentLocation.state,
             pincode: pincode || currentLocation.pincode,
-            latitude: geometry.lat(),
-            longitude: geometry.lng(),
+            latitude: details.latitude,
+            longitude: details.longitude,
           },
           { persist: true, updateSavedHome: false },
         );
@@ -219,12 +191,15 @@ const LocationDrawer = ({ isOpen, onClose }) => {
         setIsSearchFocused(false);
         resetAutocompleteSession();
         onClose();
-      });
+      } catch (err) {
+        setPlacesError(err?.message || "Could not resolve selected location");
+      }
     },
     [
       currentLocation.city,
       currentLocation.pincode,
       currentLocation.state,
+      getAutocompleteSessionToken,
       getComponent,
       onClose,
       resetAutocompleteSession,
@@ -253,9 +228,10 @@ const LocationDrawer = ({ isOpen, onClose }) => {
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       const ready = await initGooglePlaces();
-      if (!ready || !autocompleteServiceRef.current) return;
+      if (!ready) return;
 
       const requestId = latestPlacesRequestRef.current + 1;
       latestPlacesRequestRef.current = requestId;
@@ -264,56 +240,56 @@ const LocationDrawer = ({ isOpen, onClose }) => {
       setIsSearchingPlaces(true);
       setPlacesError("");
 
-      const request = {
-        input: query,
-        types: ["geocode"],
-        componentRestrictions: { country: "in" },
-        sessionToken: getAutocompleteSessionToken(),
-      };
-
       const lat = Number(currentLocation?.latitude);
       const lng = Number(currentLocation?.longitude);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        request.location = new window.google.maps.LatLng(lat, lng);
-        request.radius = 30000;
+      const locationBias =
+        Number.isFinite(lat) && Number.isFinite(lng)
+          ? { latitude: lat, longitude: lng, radius: 30000 }
+          : null;
+
+      try {
+        const trimmedPredictions = await fetchPlaceAutocomplete(query, {
+          regionCodes: ["in"],
+          locationBias,
+          sessionToken: getAutocompleteSessionToken(),
+          maxResults: MAX_SUGGESTIONS,
+          signal: controller.signal,
+        });
+
+        // Ignore stale responses from older keystrokes.
+        if (
+          requestId !== latestPlacesRequestRef.current ||
+          querySnapshot !== searchQuery.trim()
+        ) {
+          return;
+        }
+
+        setIsSearchingPlaces(false);
+        setPlacePredictions(trimmedPredictions);
+        if (trimmedPredictions.length > 0) {
+          placesCacheRef.current.set(cacheKey, {
+            predictions: trimmedPredictions,
+            expiresAt: Date.now() + CACHE_TTL_MS,
+          });
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        if (
+          requestId !== latestPlacesRequestRef.current ||
+          querySnapshot !== searchQuery.trim()
+        ) {
+          return;
+        }
+        setIsSearchingPlaces(false);
+        setPlacePredictions([]);
+        setPlacesError("Google search is temporarily unavailable");
       }
-
-      autocompleteServiceRef.current.getPlacePredictions(
-        request,
-        (predictions, status) => {
-          // Ignore stale responses from older keystrokes.
-          if (
-            requestId !== latestPlacesRequestRef.current ||
-            querySnapshot !== searchQuery.trim()
-          ) {
-            return;
-          }
-
-          setIsSearchingPlaces(false);
-          if (status === window.google.maps.places.PlacesServiceStatus.OK) {
-            const trimmedPredictions = Array.isArray(predictions)
-              ? predictions.slice(0, MAX_SUGGESTIONS)
-              : [];
-            setPlacePredictions(trimmedPredictions);
-            placesCacheRef.current.set(cacheKey, {
-              predictions: trimmedPredictions,
-              expiresAt: Date.now() + CACHE_TTL_MS,
-            });
-            return;
-          }
-          if (
-            status === window.google.maps.places.PlacesServiceStatus.ZERO_RESULTS
-          ) {
-            setPlacePredictions([]);
-            return;
-          }
-          setPlacePredictions([]);
-          setPlacesError("Google search is temporarily unavailable");
-        },
-      );
     }, SEARCH_DEBOUNCE_MS);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [
     CACHE_TTL_MS,
     MAX_SUGGESTIONS,
