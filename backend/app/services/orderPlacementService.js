@@ -4,6 +4,7 @@ import CheckoutGroup from "../models/checkoutGroup.js";
 import Order from "../models/order.js";
 import Product from "../models/product.js";
 import User from "../models/customer.js";
+import Admin from "../models/admin.js";
 import Transaction from "../models/transaction.js";
 import Coupon from "../models/coupon.js";
 import { WORKFLOW_STATUS, DEFAULT_SELLER_TIMEOUT_MS } from "../constants/orderWorkflow.js";
@@ -649,18 +650,39 @@ export async function placeOrderAtomic({
       ], { session });
     }
 
-    const transactionRows = orders.map((order) => ({
-      user: order.seller || order.warehouseId,
-      userModel: order.seller ? "Seller" : "Warehouse",
-      order: order._id,
-      type: "Order Payment",
-      amount: Number(order.paymentBreakdown?.grandTotal || order.pricing?.total || 0),
-      status: "Pending",
-      reference: order.orderId,
-      meta: {
-        checkoutGroupId,
-      },
-    }));
+    let fallbackAdminId = null;
+    if (orders.some((order) => !order.seller && !order.warehouseId)) {
+      const adminDoc = await Admin.findOne({}, "_id").session(session).lean();
+      fallbackAdminId = adminDoc?._id || null;
+    }
+
+    const transactionRows = orders.map((order) => {
+      const hasSeller = Boolean(order.seller);
+      const hasWarehouse = Boolean(order.warehouseId);
+      const txUser = hasSeller
+        ? order.seller
+        : hasWarehouse
+          ? order.warehouseId
+          : (fallbackAdminId || customerId);
+      const txUserModel = hasSeller
+        ? "Seller"
+        : hasWarehouse
+          ? "Warehouse"
+          : (fallbackAdminId ? "Admin" : "User");
+
+      return {
+        user: txUser,
+        userModel: txUserModel,
+        order: order._id,
+        type: "Order Payment",
+        amount: Number(order.paymentBreakdown?.grandTotal || order.pricing?.total || 0),
+        status: "Pending",
+        reference: order.orderId,
+        meta: {
+          checkoutGroupId,
+        },
+      };
+    });
     if (transactionRows.length > 0) {
       await Transaction.create(transactionRows, { session, ordered: true });
     }
