@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useCart } from "../../context/CartContext";
 import { useWishlist } from "../../context/WishlistContext";
 import { applyCloudinaryTransform } from "@/core/utils/imageUtils";
+import { formatProductName } from "@/core/utils/formatUtils";
 import {
   buildHeaderGradient,
   buildMiniCartColor,
@@ -28,8 +29,6 @@ import FavoriteBorderOutlinedIcon from "@mui/icons-material/FavoriteBorderOutlin
 import ShoppingCartOutlinedIcon from "@mui/icons-material/ShoppingCartOutlined";
 import AccountCircleOutlinedIcon from "@mui/icons-material/AccountCircleOutlined";
 import NotificationsNoneOutlinedIcon from "@mui/icons-material/NotificationsNoneOutlined";
-import LanguageIcon from "@mui/icons-material/Language";
-import { useTranslation } from "@core/context/LanguageContext";
 
 /** Full-width bottom stroke + tab curve; l/r are 0–100% of column where the inner bump sits. */
 function buildActiveTabPath(l, r) {
@@ -136,14 +135,14 @@ function CategoryNavColumn({
         <span
           ref={labelRef}
           className={cn(
-            "relative z-10 mx-auto block max-w-[72px] truncate px-1 pb-0.5 text-center text-[8px] uppercase tracking-tight md:max-w-[88px] md:text-[10px]",
+            "relative z-10 mx-auto block max-w-[72px] truncate px-1 pb-0.5 text-center text-[8px] tracking-tight md:max-w-[88px] md:text-[10px]",
             isActive ? "font-black" : "font-semibold",
           )}
           style={{
             color: isActive ? iconColor : (headerFontColor || "#111111"),
             opacity: isActive ? 1 : 0.68,
           }}>
-          {cat.name}
+          {formatProductName(cat.name)}
         </span>
       </div>
 
@@ -157,19 +156,6 @@ const MainLocationHeader = ({
   onCategorySelect,
 }) => {
   const { scrollY } = useScroll();
-  const { t, language, setLanguage, languages } = useTranslation();
-  const [isLangDropdownOpen, setIsLangDropdownOpen] = useState(false);
-  const langDropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (langDropdownRef.current && !langDropdownRef.current.contains(event.target)) {
-        setIsLangDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   const isMobileView = typeof window !== "undefined" && window.innerWidth < 768;
   const [isLocationOpen, setIsLocationOpen] = useState(false);
@@ -413,49 +399,6 @@ const MainLocationHeader = ({
 
             {/* Right Section: Action Icons */}
             <div className="flex items-center gap-5 lg:gap-8 shrink-0">
-              {/* Language Selector Dropdown */}
-              <div className="relative" ref={langDropdownRef}>
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setIsLangDropdownOpen(!isLangDropdownOpen)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200/60 bg-slate-50/50 hover:bg-slate-100/60 transition-all text-slate-700 hover:text-slate-900 cursor-pointer text-xs font-bold shadow-3xs"
-                >
-                  <LanguageIcon sx={{ fontSize: 16 }} className="text-slate-500" />
-                  <span>{languages.find(l => l.code === language)?.flag}</span>
-                  <span className="uppercase text-[11px]">{language}</span>
-                  <ChevronDownIcon sx={{ fontSize: 14, opacity: 0.5 }} className={cn("transition-transform duration-200", isLangDropdownOpen ? "rotate-180" : "")} />
-                </motion.button>
-
-                {isLangDropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-40 bg-white rounded-2xl border border-slate-100 shadow-xl py-1.5 z-[250] animate-in fade-in slide-in-from-top-1 duration-150">
-                    {languages.map((lang) => (
-                      <button
-                        key={lang.code}
-                        onClick={() => {
-                          setLanguage(lang.code);
-                          setIsLangDropdownOpen(false);
-                        }}
-                        className={cn(
-                          "w-full text-left px-4 py-2 text-xs font-bold transition-colors flex items-center justify-between",
-                          language === lang.code
-                            ? "bg-orange-50 text-orange-600"
-                            : "text-slate-600 hover:bg-slate-50"
-                        )}
-                      >
-                        <span className="flex items-center gap-2">
-                          <span className="text-base">{lang.flag}</span>
-                          <span>{lang.name}</span>
-                        </span>
-                        {language === lang.code && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               <motion.button
                 whileHover={{ scale: 1.15, rotate: 5 }}
                 whileTap={{ scale: 0.9 }}
@@ -543,44 +486,8 @@ const MainLocationHeader = ({
                 ) : null}
               </div>
 
-              {/* Right actions: Language Dropdown + Notification Bell Button */}
+              {/* Right actions: Notification Bell Button */}
               <div className="flex items-center gap-2.5">
-                {/* Language Selector Dropdown (Mobile) */}
-                <div className="relative" ref={langDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setIsLangDropdownOpen(!isLangDropdownOpen)}
-                    className="w-10 h-10 rounded-full bg-white border border-slate-100 flex items-center justify-center relative cursor-pointer active:scale-95 transition-all text-slate-800 shadow-3xs"
-                  >
-                    <LanguageIcon sx={{ fontSize: 20 }} className="text-slate-500" />
-                  </button>
-
-                  {isLangDropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-36 bg-white rounded-2xl border border-slate-100 shadow-xl py-1.5 z-[250] animate-in fade-in slide-in-from-top-1 duration-150">
-                      {languages.map((lang) => (
-                        <button
-                          key={lang.code}
-                          onClick={() => {
-                            setLanguage(lang.code);
-                            setIsLangDropdownOpen(false);
-                          }}
-                          className={cn(
-                            "w-full text-left px-3.5 py-2 text-xs font-bold transition-colors flex items-center justify-between",
-                            language === lang.code
-                              ? "bg-orange-50 text-orange-600"
-                              : "text-slate-600 hover:bg-slate-50"
-                          )}
-                        >
-                          <span className="flex items-center gap-2">
-                            <span className="text-base">{lang.flag}</span>
-                            <span>{lang.name}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
                 {/* Notification Bell Button */}
                 <button
                   onClick={() => navigate("/notifications")}

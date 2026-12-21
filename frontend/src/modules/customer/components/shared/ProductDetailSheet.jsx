@@ -10,7 +10,7 @@ import { useSettings } from '@core/context/SettingsContext';
 import { useLocation as useAppLocation } from '../../context/LocationContext';
 import { cn } from '@/lib/utils';
 import { applyCloudinaryTransform } from '@/core/utils/imageUtils';
-import { formatWeight } from '@/core/utils/formatUtils';
+import { formatWeight, formatProductName } from '@/core/utils/formatUtils';
 import { customerApi } from '../../services/customerApi';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
@@ -548,7 +548,7 @@ const ProductDetailSheet = () => {
                                             transition={{ delay: 0.15 }}
                                         >
                                             <h1 className="text-[19px] lg:text-[22px] font-black text-[#111827] leading-[1.2] tracking-tight mb-1">
-                                                {selectedProduct.name}
+                                                {formatProductName(selectedProduct.name)}
                                             </h1>
                                             {selectedProduct.weight && (
                                                 <span className="text-[13px] text-gray-400 font-bold uppercase tracking-wider">{formatWeight(selectedProduct.weight)}</span>
@@ -968,7 +968,7 @@ const ProductDetailSheet = () => {
                                 {/* Title & Weight */}
                                 <div>
                                     <h2 className="text-xl font-bold text-slate-900 leading-snug tracking-tight">
-                                        {selectedProduct.name}
+                                        {formatProductName(selectedProduct.name)}
                                     </h2>
                                     <p className="text-xs text-slate-500 font-semibold mt-1">
                                         {formatWeight(selectedVariant?.name || selectedProduct.weight, "1 unit")}

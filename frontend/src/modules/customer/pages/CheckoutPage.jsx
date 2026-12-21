@@ -411,9 +411,13 @@ const CheckoutPage = () => {
     }
 
     return {
-      ...currentAddress,
+      type: currentAddress.type || "Home",
+      name: currentAddress.name || "",
+      address: currentAddress.address,
+      landmark: currentAddress.landmark || "",
       city: resolvedCity,
       pincode: resolvedPincode,
+      phone: currentAddress.phone || "",
       location: hasAddrLoc ? { lat: addrLoc.lat, lng: addrLoc.lng } : undefined,
     };
   };
@@ -644,22 +648,29 @@ const CheckoutPage = () => {
         }
 
         if (isAuthenticated) {
+          const normalizeLabel = (val) => {
+            const lower = String(val || "home").trim().toLowerCase();
+            return ["home", "work", "other"].includes(lower) ? lower : "other";
+          };
+
           const rawAddresses = Array.isArray(locationSavedAddresses)
-            ? locationSavedAddresses.map((a) => ({
-                label: (a.label || "home").toLowerCase(),
-                fullAddress: a.rawAddress || a.address,
-                landmark: a.landmark || "",
-                city: a.city || "",
-                state: a.state || "",
-                pincode: a.pincode || "",
-                location: a.location || null,
-                placeId: a.placeId || null,
-              }))
+            ? locationSavedAddresses
+                .map((a) => ({
+                  label: normalizeLabel(a.label || a.type),
+                  fullAddress: String(a.rawAddress || a.address || "").trim(),
+                  landmark: a.landmark || "",
+                  city: a.city || "",
+                  state: a.state || "",
+                  pincode: a.pincode || "",
+                  location: a.location || null,
+                  placeId: a.placeId || null,
+                }))
+                .filter((a) => Boolean(a.fullAddress))
             : [];
 
           const newAddrPayload = {
-            label: (addAddressForm.type || "home").toLowerCase(),
-            fullAddress: address,
+            label: normalizeLabel(addAddressForm.type),
+            fullAddress: String(address || "").trim(),
             ...(landmark ? { landmark } : {}),
             ...(city ? { city } : {}),
             ...(state ? { state } : {}),
@@ -1029,6 +1040,11 @@ const CheckoutPage = () => {
     }
 
     const orderAddress = buildAddressForOrder();
+    if (!orderAddress || !orderAddress.address) {
+      setPricingPreview(null);
+      setSellerBreakdowns([]);
+      return;
+    }
 
     const buildPreviewPayload = () => ({
       items: cart.map((item) => ({
@@ -1104,6 +1120,11 @@ const CheckoutPage = () => {
 
   const handlePlaceOrder = async () => {
     const orderAddress = buildAddressForOrder();
+    if (!orderAddress || !orderAddress.address) {
+      setPricingPreview(null);
+      setSellerBreakdowns([]);
+      return;
+    }
     if (!orderAddress || !orderAddress.address) {
       showToast("Please add or select a delivery address first", "error");
       handleOpenAddAddress();
@@ -1350,7 +1371,22 @@ const CheckoutPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-white pb-32 font-sans">
+    <div
+      className="min-h-screen bg-white pb-32 font-sans"
+      style={{
+        "--primary": "#FF8200",
+        "--primary-color": "#FF8200",
+        "--brand-50": "color-mix(in srgb, #FF8200, white 95%)",
+        "--brand-100": "color-mix(in srgb, #FF8200, white 90%)",
+        "--brand-200": "color-mix(in srgb, #FF8200, white 70%)",
+        "--brand-300": "color-mix(in srgb, #FF8200, white 50%)",
+        "--brand-400": "color-mix(in srgb, #FF8200, white 20%)",
+        "--brand-500": "#FF8200",
+        "--brand-600": "color-mix(in srgb, #FF8200, black 10%)",
+        "--brand-700": "color-mix(in srgb, #FF8200, black 25%)",
+        "--primary-dark": "color-mix(in srgb, #FF8200, black 25%)",
+      }}
+    >
       {/* Order Success Overlay */}
       <CheckoutOrderSuccess orderId={orderId} show={showSuccess} />
 
@@ -1470,7 +1506,7 @@ const CheckoutPage = () => {
               <SlideToPay
                 amount={finalAmountToPay}
                 onSuccess={hasValidAddress ? handlePlaceOrder : handleOpenAddAddress}
-                isLoading={isPlacingOrder || isPreviewLoading || (hasValidAddress && !pricingPreview)}
+                isLoading={isPlacingOrder || isPreviewLoading}
                 text={
                   !hasValidAddress
                     ? "Add Address to Order"
@@ -1495,7 +1531,7 @@ const CheckoutPage = () => {
           <SlideToPay
             amount={finalAmountToPay}
             onSuccess={hasValidAddress ? handlePlaceOrder : handleOpenAddAddress}
-            isLoading={isPlacingOrder || isPreviewLoading || (hasValidAddress && !pricingPreview)}
+            isLoading={isPlacingOrder || isPreviewLoading}
             text={
               !hasValidAddress
                 ? "Add Address to Proceed"

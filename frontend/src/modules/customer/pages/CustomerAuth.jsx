@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@core/context/AuthContext';
 import { useSettings } from '@core/context/SettingsContext';
 import { useTranslation } from '@core/context/LanguageContext';
-import { ChevronLeft, Globe, ChevronDown, Mail, Phone, ArrowLeft, X } from 'lucide-react';
+import { ChevronLeft, Mail, Phone, ArrowLeft, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { customerApi } from '../services/customerApi';
 
@@ -17,9 +17,7 @@ const CustomerAuth = () => {
     const [timer, setTimer] = useState(0);
     const { login } = useAuth();
     const { settings } = useSettings();
-    const { t, language, setLanguage, languages } = useTranslation();
-    const [isLangOpen, setIsLangOpen] = useState(false);
-    const dropdownRef = useRef(null);
+    const { t } = useTranslation();
     const appName = settings?.appName || 'App';
 
     const [formData, setFormData] = useState({
@@ -47,17 +45,6 @@ const CustomerAuth = () => {
         }
         return () => clearInterval(interval);
     }, [timer]);
-
-    // Language dropdown outside click listener
-    useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-                setIsLangOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
 
     // Handle Android hardware back & browser popstate to prevent sudden app exit
     useEffect(() => {
@@ -210,69 +197,6 @@ const CustomerAuth = () => {
                         className="h-24 w-auto object-contain cursor-pointer hover:opacity-90 transition-opacity" 
                         onClick={() => navigate('/')}
                     />
-                </div>
-
-                {/* Language Switcher Section */}
-                <div className="mb-5 pb-4 border-b border-gray-100 flex flex-col items-center">
-                    {/* Desktop Dropdown */}
-                    <div ref={dropdownRef} className="hidden md:block relative w-full">
-                        <button
-                            type="button"
-                            onClick={() => setIsLangOpen(!isLangOpen)}
-                            className="w-full flex items-center justify-between bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl px-4 py-2 text-sm font-semibold text-gray-700 transition-all focus:outline-none"
-                        >
-                            <div className="flex items-center gap-2">
-                                <Globe size={16} className="text-gray-400" />
-                                <span>{languages.find(l => l.code === language)?.flag} {languages.find(l => l.code === language)?.name}</span>
-                            </div>
-                            <ChevronDown size={16} className={`text-gray-400 transition-transform duration-200 ${isLangOpen ? 'rotate-180' : ''}`} />
-                        </button>
-                        
-                        {isLangOpen && (
-                            <div className="absolute right-0 left-0 mt-2 bg-white border border-gray-100 rounded-xl shadow-lg z-50 overflow-hidden py-1 animate-in fade-in slide-in-from-top-1 duration-200">
-                                {languages.map((lang) => (
-                                    <button
-                                        key={lang.code}
-                                        type="button"
-                                        onClick={() => {
-                                            setLanguage(lang.code);
-                                            setIsLangOpen(false);
-                                        }}
-                                        className={`w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm font-medium transition-colors hover:bg-gray-50 ${language === lang.code ? 'bg-orange-50/50 text-[#f97316] font-semibold' : 'text-gray-700'}`}
-                                    >
-                                        <span className="text-base">{lang.flag}</span>
-                                        <span>{lang.name}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Mobile pills */}
-                    <div className="block md:hidden w-full">
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-                                <Globe size={12} /> Language / भाषा
-                            </span>
-                        </div>
-                        <div className="flex flex-wrap gap-2 justify-start">
-                            {languages.map((lang) => (
-                                <button
-                                    key={lang.code}
-                                    type="button"
-                                    onClick={() => setLanguage(lang.code)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer ${
-                                        language === lang.code
-                                            ? 'bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-500/20'
-                                            : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
-                                    }`}
-                                >
-                                    <span>{lang.flag}</span>
-                                    <span>{lang.name}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
                 </div>
                 
                 {!showOtp ? (

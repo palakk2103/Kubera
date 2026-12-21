@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { motion, useAnimation, useMotionValue, useTransform } from 'framer-motion';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, animate, useMotionValue, useTransform } from 'framer-motion';
 import { ChevronRight, Check, ChevronsRight } from 'lucide-react';
 
 const SlideToPay = ({
@@ -10,65 +10,110 @@ const SlideToPay = ({
     text = "Slide to Pay"
 }) => {
     const [isCompleted, setIsCompleted] = useState(false);
-    const controls = useAnimation();
+    const [isDragging, setIsDragging] = useState(false);
     const x = useMotionValue(0);
+    const containerRef = useRef(null);
+    const dragStartXRef = useRef(0);
+    const isDraggingRef = useRef(false);
     const [containerWidth, setContainerWidth] = useState(0);
-    const [sliderWidth, setSliderWidth] = useState(56); // Width of the sliding circle
+    const sliderWidth = 56; // Width of the sliding circle
 
-    // Maximum drag distance
-    const maxDrag = Math.max(0, containerWidth - sliderWidth - 8); // 8px padding
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return;
+        const updateWidth = () => {
+            if (el.offsetWidth > 0) setContainerWidth(el.offsetWidth);
+        };
+        updateWidth();
+        const ro = new ResizeObserver(updateWidth);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
 
-    // Transform x to background opacity or color if needed
-    const opacity = useTransform(x, [0, maxDrag], [1, 0]);
+    const getMaxDrag = () => {
+        const width = containerRef.current?.offsetWidth || containerWidth;
+        return Math.max(1, width - sliderWidth - 8);
+    };
+
+    const maxDrag = Math.max(1, containerWidth - sliderWidth - 8);
+
     const textOpacity = useTransform(x, [0, maxDrag * 0.5], [1, 0]);
     const shimmerOpacity = useTransform(x, [0, maxDrag * 0.3], [1, 0]);
-
-    // Rotation transform based on drag position
     const rotate = useTransform(x, [0, maxDrag], [0, 360]);
-    // Opacity for the arrows to fade out as it completes
     const arrowsOpacity = useTransform(x, [0, maxDrag * 0.8], [1, 0]);
-    // Opacity for the checkmark to fade in
     const checkOpacity = useTransform(x, [maxDrag * 0.5, maxDrag], [0, 1]);
+    const fillWidth = useTransform(x, [0, maxDrag], [0, Math.max(1, containerWidth)]);
 
-    // Background fill progress
-    const fillWidth = useTransform(x, [0, maxDrag], [0, containerWidth]);
+    const canDrag = !isCompleted && !isLoading && !disabled;
 
-    const handleDragEnd = async () => {
+    const finishSlide = async () => {
+        if (!isDraggingRef.current) return;
+        isDraggingRef.current = false;
+        setIsDragging(false);
+
+        const currentMax = getMaxDrag();
         const currentX = x.get();
-        if (currentX >= maxDrag * 0.9) {
+
+        if (currentMax > 1 && currentX >= currentMax * 0.75) {
             setIsCompleted(true);
-            controls.start({ x: maxDrag });
+            animate(x, currentMax, { duration: 0.15 });
             if (onSuccess) {
                 try {
                     await onSuccess();
                 } finally {
                     setIsCompleted(false);
-                    controls.start({ x: 0 });
+                    animate(x, 0, { type: "spring", stiffness: 320, damping: 28 });
                 }
             } else {
                 setIsCompleted(false);
-                controls.start({ x: 0 });
+                animate(x, 0, { type: "spring", stiffness: 320, damping: 28 });
             }
         } else {
-            controls.start({ x: 0 });
+            animate(x, 0, { type: "spring", stiffness: 320, damping: 28 });
         }
     };
 
-    useEffect(() => {
-        if (isLoading) {
-            // Loading state if handled externally
+    const handlePointerDown = (e) => {
+        if (!canDrag) return;
+        e.preventDefault();
+        if (containerRef.current?.offsetWidth) {
+            setContainerWidth(containerRef.current.offsetWidth);
         }
-    }, [isLoading]);
+        isDraggingRef.current = true;
+        setIsDragging(true);
+        dragStartXRef.current = e.clientX - x.get();
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            // ignore if pointer capture is unsupported
+        }
+    };
 
+    const handlePointerMove = (e) => {
+        if (!isDraggingRef.current || !canDrag) return;
+        const currentMax = getMaxDrag();
+        const nextX = Math.max(0, Math.min(currentMax, e.clientX - dragStartXRef.current));
+        x.set(nextX);
+    };
+
+    const handlePointerUp = (e) => {
+        if (!isDraggingRef.current) return;
+        try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
+        finishSlide();
+    };
 
     return (
         <div
-            className="relative h-16 w-full rounded-full overflow-hidden select-none touch-none bg-linear-to-r from-primary via-primary to-primary shadow-[0_18px_45px_rgba(4,120,87,0.35)] border border-white/10"
-            ref={(el) => el && setContainerWidth(el.offsetWidth)}
+            className="relative h-16 w-full rounded-full overflow-hidden select-none touch-none bg-linear-to-r from-[#FF8200] via-[#FF8200] to-[#FF8200] shadow-[0_18px_45px_rgba(255,130,0,0.35)] border border-white/10"
+            ref={containerRef}
         >
             {/* Progress Fill */}
             <motion.div
-                className="absolute inset-y-0 left-0 bg-white/15"
+                className="absolute inset-y-0 left-0 bg-white/15 pointer-events-none"
                 style={{ width: fillWidth }}
             />
 
@@ -110,33 +155,31 @@ const SlideToPay = ({
                 </motion.div>
             )}
 
-            {/* Draggable Circle */}
+            {/* Draggable Circle (Native Pointer Events) */}
             <motion.div
-                className="absolute left-1 top-1 bottom-1 w-14 h-14 bg-white rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing z-20 shadow-[0_6px_18px_rgba(15,118,110,0.35)] border border-brand-100"
-                drag={!isCompleted && !isLoading ? "x" : false}
-                dragConstraints={{ left: 0, right: maxDrag }}
-                dragElastic={0.05}
-                dragMomentum={false}
-                onDragEnd={handleDragEnd}
-                animate={controls}
-                style={{ x }}
-                whileTap={{ scale: 0.95 }}
-                whileHover={{ scale: 1.05 }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className={`absolute left-1 top-1 bottom-1 w-14 h-14 bg-white rounded-full flex items-center justify-center z-20 shadow-[0_6px_18px_rgba(255,130,0,0.35)] border border-orange-100 touch-none ${
+                    canDrag ? (isDragging ? "cursor-grabbing scale-95" : "cursor-grab") : "cursor-not-allowed"
+                } transition-transform duration-100`}
+                style={{ x, touchAction: "none" }}
             >
                 {isLoading || isCompleted ? (
                     <motion.div
-                        className="h-6 w-6 border-2 border-white border-t-transparent rounded-full animate-spin"
+                        className="h-6 w-6 border-2 border-[#FF8200] border-t-transparent rounded-full animate-spin"
                     />
                 ) : (
                     <motion.div
-                        className="relative w-full h-full flex items-center justify-center"
+                        className="relative w-full h-full flex items-center justify-center pointer-events-none"
                         style={{ rotate }}
                     >
-                        <motion.div className="text-primary" style={{ opacity: arrowsOpacity }}>
+                        <motion.div className="text-[#FF8200]" style={{ opacity: arrowsOpacity }}>
                             <ChevronRight size={28} strokeWidth={3} />
                         </motion.div>
                         <motion.div
-                            className="absolute inset-0 flex items-center justify-center text-primary"
+                            className="absolute inset-0 flex items-center justify-center text-[#FF8200]"
                             style={{ opacity: checkOpacity }}
                         >
                             <Check size={24} strokeWidth={3} />
@@ -149,5 +192,3 @@ const SlideToPay = ({
 };
 
 export default SlideToPay;
-
-

@@ -29,12 +29,7 @@ function normalizeLocation(location = null) {
 export function groupHydratedItemsBySeller(hydratedItems = []) {
   const grouped = new Map();
   for (const item of hydratedItems) {
-    const sellerId = String(item?.sellerId || item?.warehouseId || "");
-    if (!sellerId) {
-      const err = new Error("Unable to resolve seller for one or more checkout items");
-      err.statusCode = 400;
-      throw err;
-    }
+    const sellerId = String(item?.sellerId || item?.warehouseId || "admin");
     if (!grouped.has(sellerId)) {
       grouped.set(sellerId, []);
     }
@@ -44,6 +39,7 @@ export function groupHydratedItemsBySeller(hydratedItems = []) {
 }
 
 async function computeDistanceKmForSeller({ sellerId, addressLocation, session = null }) {
+  if (!sellerId || sellerId === "admin") return 0;
   const normalizedLocation = normalizeLocation(addressLocation);
   if (!normalizedLocation) return 0;
 
@@ -528,8 +524,9 @@ export async function buildCheckoutPricingSnapshot({
       breakdown.fulfillmentWarehousePincode = shippingResult.fulfillmentWarehouse?.pincode;
     }
 
-    const isWarehouse = !!sellerItems[0]?.warehouseId && !sellerItems[0]?.sellerId;
-    const actualSellerId = isWarehouse ? null : sellerId;
+    const isAdminOwned = sellerId === "admin";
+    const isWarehouse = !isAdminOwned && !!sellerItems[0]?.warehouseId && !sellerItems[0]?.sellerId;
+    const actualSellerId = (isAdminOwned || isWarehouse) ? null : sellerId;
     const actualWarehouseId = isWarehouse ? sellerId : null;
 
     sellerBreakdownEntries.push({

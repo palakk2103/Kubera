@@ -7,7 +7,7 @@ import { useCart } from "../../context/CartContext";
 import { useToast } from "@shared/components/ui/Toast";
 import { useCartAnimation } from "../../context/CartAnimationContext";
 import { DEFAULT_PRODUCT_IMAGE } from "@/core/utils/imageUtils";
-import { formatWeight } from "@/core/utils/formatUtils";
+import { formatWeight, formatProductName } from "@/core/utils/formatUtils";
 import SafeImage from "@/shared/components/SafeImage";
 import { motion, AnimatePresence } from "framer-motion";
 import { useProductDetail } from "../../context/ProductDetailContext";
@@ -258,7 +258,7 @@ function ProductCardComponent({
           {/* Title & Weight */}
           <div>
             <h4 className="font-bold text-slate-800 text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-slate-900 transition-colors">
-              {product.name}
+              {formatProductName(product.name)}
             </h4>
             <div className="flex items-center gap-1.5 mt-0.5">
               <p className="text-[11px] font-semibold text-slate-400">

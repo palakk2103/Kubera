@@ -31,7 +31,7 @@ export const checkoutPreviewSchema = Joi.object({
     pincode: Joi.string().allow("", null).optional(),
     postalCode: Joi.string().allow("", null).optional(),
     location: locationSchema.optional(),
-  }).required(),
+  }).unknown(true).required(),
   pincode: Joi.string().allow("", null).optional(),
   customerPincode: Joi.string().allow("", null).optional(),
   distanceKm: Joi.number().min(0).optional(),

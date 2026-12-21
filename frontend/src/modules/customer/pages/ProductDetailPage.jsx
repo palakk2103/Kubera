@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { customerApi } from '../services/customerApi';
 import { useLocation as useAppLocation } from '../context/LocationContext';
 import { applyCloudinaryTransform } from '@/core/utils/imageUtils';
-import { formatWeight } from '@/core/utils/formatUtils';
+import { formatWeight, formatProductName } from '@/core/utils/formatUtils';
 import { useSettings } from '@core/context/SettingsContext';
 import Lottie from 'lottie-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -280,7 +280,7 @@ const ProductDetailPage = () => {
                         </div>
 
                         <h1 className="text-3xl md:text-4xl font-black text-slate-800 leading-tight mb-3">
-                            {product.name}
+                            {formatProductName(product.name)}
                         </h1>
 
                         <div className="flex items-baseline gap-4 mb-5">

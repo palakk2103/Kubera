@@ -86,3 +86,20 @@ export function formatWeight(rawValue, fallback = "1 unit") {
   // If already descriptive text like "100 gm Pack", "Monthly Supply", "Pack of 2", etc.
   return str;
 }
+
+/**
+ * Formats a product name into clean Title Case (Capitalized) so ALL-CAPS
+ * catalog names match standard capitalized typography without altering units like "500g".
+ *
+ * @param {string} rawName
+ * @returns {string}
+ */
+export function formatProductName(rawName) {
+  if (rawName === null || rawName === undefined) return "";
+  const str = String(rawName).trim();
+  if (!str) return "";
+
+  return str
+    .toLowerCase()
+    .replace(/(^|[\s/(-])([a-z])/g, (_, sep, ch) => `${sep}${ch.toUpperCase()}`);
+}
