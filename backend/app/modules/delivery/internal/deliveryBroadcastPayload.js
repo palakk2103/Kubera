@@ -11,13 +11,32 @@ export function deliveryBroadcastPayloadFromOrder(order, extra = {}) {
     order.seller && typeof order.seller === "object" && order.seller !== null
       ? order.seller
       : null;
-  const pickup = seller?.shopName || "Seller";
+  const storeSettings = extra.storeSettings || null;
+  const pickup =
+    seller?.shopName ||
+    storeSettings?.companyName ||
+    storeSettings?.appName ||
+    extra.pickupLabel ||
+    "Store Outlet";
+  const pickupAddress =
+    seller?.address ||
+    storeSettings?.storeLocation?.address ||
+    storeSettings?.address ||
+    "";
+  const pickupLocation =
+    seller?.location?.coordinates?.length >= 2
+      ? { lat: Number(seller.location.coordinates[1]), lng: Number(seller.location.coordinates[0]) }
+      : storeSettings?.storeLocation?.lat != null && storeSettings?.storeLocation?.lng != null
+      ? { lat: Number(storeSettings.storeLocation.lat), lng: Number(storeSettings.storeLocation.lng) }
+      : null;
   const drop =
     typeof order.address?.address === "string" && order.address.address.trim()
       ? order.address.address.trim()
       : "Customer address";
   const meta = order.deliverySearchMeta || {};
   const sid = seller?._id ?? order.seller;
+
+  const { storeSettings: _omit, pickupLabel: _omitLabel, ...restExtra } = extra;
 
   return {
     orderId: order.orderId,
@@ -26,10 +45,12 @@ export function deliveryBroadcastPayloadFromOrder(order, extra = {}) {
     radiusMeters: meta.radiusMeters ?? INITIAL_DELIVERY_RADIUS_M(),
     preview: {
       pickup,
+      pickupAddress,
+      pickupLocation,
       drop,
       total: order.pricing?.total ?? 0,
     },
     deliverySearchExpiresAt: order.deliverySearchExpiresAt,
-    ...extra,
+    ...restExtra,
   };
 }

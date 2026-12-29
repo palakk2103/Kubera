@@ -33,12 +33,15 @@ import {
   emitOrderStatusUpdate,
   emitToSeller,
   emitToWarehouse,
+  emitToAdminOrders,
   emitDeliveryBroadcastForSeller,
+  emitDeliveryBroadcastForStore,
   emitReturnBroadcastForCustomer,
   emitToCustomer,
   emitToOrder,
   retractDeliveryBroadcastForOrder,
 } from "./orderSocketEmitter.js";
+import Setting from "../models/setting.js";
 import { distanceMeters } from "../utils/geoUtils.js";
 import { applyDeliveredSettlement } from "./orderSettlement.js";
 import { requireCanonicalOrderId } from "../utils/orderLookup.js";
@@ -104,12 +107,33 @@ export async function afterPlaceOrderV2(orderDoc) {
       event: "order:new",
       payload,
     });
-  } else {
+  } else if (orderDoc.seller) {
     emitToSeller(orderDoc.seller?.toString(), {
       event: "order:new",
       payload,
     });
   }
+
+  // Always notify Admin dashboard for single-vendor order popup + ringtone
+  emitToAdminOrders({
+    event: "order:new",
+    payload: {
+      ...payload,
+      total: orderDoc.pricing?.total ?? orderDoc.paymentBreakdown?.grandTotal ?? 0,
+      itemCount: Array.isArray(orderDoc.items)
+        ? orderDoc.items.reduce((sum, item) => sum + Number(item?.quantity || 0), 0)
+        : 0,
+      address: orderDoc.address || null,
+      paymentMode: orderDoc.paymentMode || "COD",
+      items: Array.isArray(orderDoc.items)
+        ? orderDoc.items.map((item) => ({
+            name: item?.name,
+            quantity: item?.quantity,
+            price: item?.price,
+          }))
+        : [],
+    },
+  });
 }
 
 // Workflow timeout scheduling delegates to the jobSchedulerPort (P2.6).
@@ -296,6 +320,255 @@ export async function sellerRejectAtomic(sellerId, orderId) {
     customerMessage: "Your order was cancelled by the seller.",
     sellerMessage: `Order #${order.orderId} was cancelled.`,
   });
+  return order;
+}
+
+/**
+ * Admin accepts a pending single-vendor order and immediately broadcasts
+ * it to nearby online riders around Setting.storeLocation (or Seller location if present).
+ */
+export async function adminAcceptAndBroadcastAtomic(orderId) {
+  orderId = await requireCanonicalOrderId(orderId);
+  const now = new Date();
+  const deliveryMs = DEFAULT_DELIVERY_TIMEOUT_MS();
+
+  const updated = await Order.findOneAndUpdate(
+    {
+      orderId,
+      status: { $in: ["pending", "confirmed"] },
+      $or: [
+        { workflowStatus: { $in: [WORKFLOW_STATUS.SELLER_PENDING, WORKFLOW_STATUS.CREATED, null] } },
+        { workflowStatus: { $exists: false } },
+      ],
+    },
+    {
+      $set: {
+        workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+        status: legacyStatusFromWorkflow(WORKFLOW_STATUS.DELIVERY_SEARCH),
+        sellerAcceptedAt: now,
+        deliverySearchExpiresAt: new Date(now.getTime() + deliveryMs),
+        deliverySearchMeta: {
+          radiusMeters: INITIAL_DELIVERY_RADIUS_M(),
+          attempt: 1,
+          lastBroadcastAt: now,
+        },
+      },
+      $unset: { expiresAt: 1 },
+    },
+    { new: true },
+  )
+    .populate("customer", "name phone")
+    .populate("seller", "shopName address name location serviceRadius")
+    .populate("deliveryBoy", "name phone");
+
+  if (!updated) {
+    const err = new Error("Order not available for acceptance");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  await removeSellerTimeoutJob(orderId);
+  await scheduleDeliveryTimeoutJob(orderId, 1);
+
+  await DeliveryAssignment.create({
+    orderMongoId: updated._id,
+    orderId: updated.orderId,
+    status: "broadcasting",
+    radiusMeters: INITIAL_DELIVERY_RADIUS_M(),
+    attempt: 1,
+    expiresAt: updated.deliverySearchExpiresAt,
+  });
+
+  emitOrderStatusUpdate(
+    updated.orderId,
+    {
+      workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+      status: updated.status,
+      deliverySearchExpiresAt: updated.deliverySearchExpiresAt,
+    },
+    updated.customer?._id || updated.customer,
+  );
+
+  const storeSettings = await Setting.findOne({})
+    .select("storeLocation deliveryRadiusKm companyName appName address")
+    .lean();
+
+  const broadcastPayload = deliveryBroadcastPayloadFromOrder(updated, {
+    storeSettings,
+  });
+
+  let broadcastResult = null;
+  if (updated.seller) {
+    await emitDeliveryBroadcastForSeller(updated.seller, broadcastPayload);
+  } else {
+    broadcastResult = await emitDeliveryBroadcastForStore(broadcastPayload);
+  }
+
+  emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_CONFIRMED, {
+    orderId: updated.orderId,
+    customerId: updated.customer?._id || updated.customer,
+    userId: updated.customer?._id || updated.customer,
+    sellerId: updated.seller?._id || updated.seller || undefined,
+  });
+
+  return { order: updated, broadcast: broadcastResult };
+}
+
+/**
+ * Admin rejects/cancels a pending order + runs stock/refund compensation.
+ */
+export async function adminRejectAtomic(orderId, reason = "Rejected by store") {
+  orderId = await requireCanonicalOrderId(orderId);
+  const order = await Order.findOneAndUpdate(
+    {
+      orderId,
+      status: { $in: ["pending", "confirmed"] },
+    },
+    {
+      $set: {
+        workflowStatus: WORKFLOW_STATUS.CANCELLED,
+        status: "cancelled",
+        cancelledBy: "admin",
+        cancelReason: String(reason || "Rejected by store").trim(),
+      },
+    },
+    { new: true },
+  );
+
+  if (!order) {
+    const err = new Error("Order cannot be rejected in its current state");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  await removeSellerTimeoutJob(orderId);
+  await compensateOrderCancellation(order, orderId);
+
+  emitOrderStatusUpdate(
+    order.orderId,
+    { workflowStatus: WORKFLOW_STATUS.CANCELLED, status: "cancelled" },
+    order.customer,
+  );
+  emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_CANCELLED, {
+    orderId: order.orderId,
+    customerId: order.customer,
+    userId: order.customer,
+    customerMessage: "Your order was cancelled by the store.",
+  });
+
+  return order;
+}
+
+/**
+ * Admin re-broadcasts an unassigned order to online riders.
+ */
+export async function adminRebroadcastOrder(orderId) {
+  orderId = await requireCanonicalOrderId(orderId);
+  const now = new Date();
+  const deliveryMs = DEFAULT_DELIVERY_TIMEOUT_MS();
+
+  const order = await Order.findOneAndUpdate(
+    {
+      orderId,
+      status: { $nin: ["delivered", "cancelled"] },
+    },
+    {
+      $set: {
+        workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+        deliverySearchExpiresAt: new Date(now.getTime() + deliveryMs),
+        "deliverySearchMeta.lastBroadcastAt": now,
+      },
+      $inc: { "deliverySearchMeta.attempt": 1 },
+      $unset: { expiresAt: 1 },
+    },
+    { new: true },
+  )
+    .populate("customer", "name phone")
+    .populate("seller", "shopName address name location serviceRadius")
+    .populate("deliveryBoy", "name phone");
+
+  if (!order) {
+    const err = new Error("Order not found or cannot be broadcasted");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const storeSettings = await Setting.findOne({})
+    .select("storeLocation deliveryRadiusKm companyName appName address")
+    .lean();
+
+  const broadcastPayload = deliveryBroadcastPayloadFromOrder(order, {
+    storeSettings,
+    retryAttempt: Number(order.deliverySearchMeta?.attempt || 1) > 1,
+  });
+
+  let broadcastResult = null;
+  if (order.seller) {
+    await emitDeliveryBroadcastForSeller(order.seller, broadcastPayload);
+  } else {
+    broadcastResult = await emitDeliveryBroadcastForStore(broadcastPayload);
+  }
+
+  return { order, broadcast: broadcastResult };
+}
+
+/**
+ * Admin manually assigns an active delivery boy directly to an order.
+ */
+export async function adminAssignRiderAtomic(orderId, deliveryBoyId) {
+  orderId = await requireCanonicalOrderId(orderId);
+  const rider = await Delivery.findById(deliveryBoyId).select("name phone isActive isOnline").lean();
+  if (!rider) {
+    const err = new Error("Delivery partner not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const now = new Date();
+  const order = await Order.findOneAndUpdate(
+    {
+      orderId,
+      status: { $nin: ["delivered", "cancelled"] },
+    },
+    {
+      $set: {
+        deliveryBoy: rider._id,
+        workflowStatus: WORKFLOW_STATUS.DELIVERY_ASSIGNED,
+        status: legacyStatusFromWorkflow(WORKFLOW_STATUS.DELIVERY_ASSIGNED),
+        deliveryAssignedAt: now,
+      },
+      $unset: { expiresAt: 1 },
+    },
+    { new: true },
+  )
+    .populate("customer", "name phone")
+    .populate("deliveryBoy", "name phone");
+
+  if (!order) {
+    const err = new Error("Order not found or already closed");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  await removeDeliveryTimeoutJob(orderId);
+  await retractDeliveryBroadcastForOrder(order.orderId, rider._id);
+  await markBroadcastAssigned(order.orderId, rider._id).catch(() => {});
+
+  emitOrderStatusUpdate(
+    order.orderId,
+    {
+      workflowStatus: WORKFLOW_STATUS.DELIVERY_ASSIGNED,
+      status: order.status,
+      deliveryBoy: { _id: rider._id, name: rider.name, phone: rider.phone },
+    },
+    order.customer?._id || order.customer,
+  );
+
+  emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
+    orderId: order.orderId,
+    deliveryIds: [String(rider._id)],
+  });
+
   return order;
 }
 

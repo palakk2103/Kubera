@@ -6,8 +6,11 @@ import mongoose from "mongoose";
 import Notification from "../models/notification.js";
 import { 
   getDeliveryPartnerIdsWithinSellerRadius,
-  getDeliveryPartnerIdsWithinCustomerRadius
+  getDeliveryPartnerIdsWithinCustomerRadius,
+  getDeliveryPartnerIdsWithinRadius,
 } from "./deliveryNearbyService.js";
+import Setting from "../models/setting.js";
+import Delivery from "../models/delivery.js";
 import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 
@@ -116,6 +119,16 @@ export function emitToAdmin(adminId, { event, payload }) {
 }
 
 /**
+ * Emit a real-time event to ALL admins in the `admin:orders` room
+ * (used for single-vendor new order popups + ringtone).
+ */
+export function emitToAdminOrders({ event, payload }) {
+  const s = getIo();
+  if (!s || !event) return;
+  s.to("admin:orders").emit(event, payload);
+}
+
+/**
  * Emit a custom event to everyone who has joined the order room
  * (via `join_order`). Used for events that aren't pure workflow
  * status updates — e.g. `delivery:otp:validated`, `delivery:otp:generated`.
@@ -185,6 +198,80 @@ export async function emitDeliveryBroadcastForSeller(sellerId, payload) {
       console.warn("[emitDeliveryBroadcastForSeller] notifications", e.message);
     }
   }
+}
+
+/**
+ * Broadcast an order to online delivery partners near the single-vendor
+ * Admin store (`Setting.storeLocation` + `deliveryRadiusKm`).
+ * Falls back to all online riders when no store pin is configured yet.
+ */
+export async function emitDeliveryBroadcastForStore(payload) {
+  const s = getIo();
+  const settings = await Setting.findOne({})
+    .select("storeLocation deliveryRadiusKm companyName appName")
+    .lean();
+
+  const storeLat = Number(settings?.storeLocation?.lat);
+  const storeLng = Number(settings?.storeLocation?.lng);
+  const hasStoreCoords =
+    settings?.storeLocation?.lat != null &&
+    settings?.storeLocation?.lng != null &&
+    Number.isFinite(storeLat) &&
+    Number.isFinite(storeLng) &&
+    !(Math.abs(storeLat) < 1e-5 && Math.abs(storeLng) < 1e-5);
+  const radiusKm = Math.min(Math.max(Number(settings?.deliveryRadiusKm) || 10, 1), 100);
+
+  let ids = [];
+  if (hasStoreCoords) {
+    ids = await getDeliveryPartnerIdsWithinRadius(storeLat, storeLng, radiusKm);
+  } else {
+    const allOnline = await Delivery.find({ isOnline: true }).select("_id").limit(500).lean();
+    ids = allOnline.map((d) => String(d._id));
+  }
+
+  if (!ids.length && s) {
+    s.to("delivery:online").emit("delivery:broadcast", {
+      ...payload,
+      at: new Date().toISOString(),
+      _onlineFallback: true,
+    });
+    return { notifiedCount: 0, usedFallback: true };
+  }
+
+  const body = { ...payload, at: new Date().toISOString() };
+  if (s) {
+    for (const id of ids) {
+      s.to(`delivery:${id}`).emit("delivery:broadcast", body);
+    }
+  }
+
+  if (ids.length > 0 && !payload.retryAttempt) {
+    emitNotificationEvent(NOTIFICATION_EVENTS.NEW_DELIVERY_BROADCAST, {
+      orderId: payload.orderId,
+      deliveryIds: ids,
+    });
+    try {
+      await Notification.insertMany(
+        ids.map((id) => ({
+          recipient: new mongoose.Types.ObjectId(id),
+          recipientModel: "Delivery",
+          title: "New delivery order",
+          message: `Order ${payload.orderId} — tap Accept on the alert or open this list.`,
+          type: "order",
+          data: {
+            orderId: payload.orderId,
+            preview: payload.preview || null,
+            deliverySearchExpiresAt: payload.deliverySearchExpiresAt || null,
+          },
+        })),
+        { ordered: false },
+      );
+    } catch (e) {
+      console.warn("[emitDeliveryBroadcastForStore] notifications", e.message);
+    }
+  }
+
+  return { notifiedCount: ids.length, usedFallback: false };
 }
 
 /**

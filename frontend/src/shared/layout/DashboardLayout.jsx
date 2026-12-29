@@ -5,6 +5,7 @@ import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import BottomNav from './BottomNav';
 import { sellerApi } from '@/modules/seller/services/sellerApi';
+import { adminApi } from '@/modules/admin/services/adminApi';
 import { useAuth } from "@core/context/AuthContext";
 import { motion, AnimatePresence } from 'framer-motion';
 import { BellRing, Check, X, Clock, Truck, AlertTriangle, Phone, MapPin, ExternalLink } from 'lucide-react';
@@ -272,11 +273,33 @@ const DashboardLayout = ({ children, navItems, title }) => {
         };
     }, [role]);
 
-    // Admin SOS socket listener
+    // Admin SOS & single-vendor new order popup + ringtone listener
     useEffect(() => {
         if (role !== 'admin') return undefined;
         const getToken = createSocketTokenReader(STORAGE_KEYS.AUTH_ADMIN);
         getOrderSocket(getToken);
+
+        const unsubscribeAdminOrder = onSellerOrderNew(getToken, (payload) => {
+            if (!payload?.orderId) return;
+            const alertOrder = {
+                orderId: payload.orderId,
+                workflowStatus: payload.workflowStatus || 'SELLER_PENDING',
+                sellerPendingExpiresAt: payload.sellerPendingExpiresAt || new Date(Date.now() + 60000).toISOString(),
+                pricing: { total: payload.total ?? 0 },
+                items: Array.isArray(payload.items) ? payload.items : [],
+                address: payload.address || {},
+                paymentMode: payload.paymentMode || 'COD',
+                customer: { name: payload.address?.name || 'Customer' },
+            };
+            const secsLeft = secondsLeftUntilSellerExpiry(alertOrder);
+            const total = secsLeft > 0 ? Math.min(Math.max(secsLeft, 15), 120) : 60;
+            acceptWindowTotalRef.current = total;
+            setTimeLeft(secsLeft > 0 ? secsLeft : 60);
+            setNewOrderAlert(alertOrder);
+            try {
+                playOrderRingtone();
+            } catch (_) {}
+        });
 
         const unsubscribeSOS = onSOSAlert(getToken, (payload) => {
             console.log('[DashboardLayout] SOS Alert received:', payload);
@@ -298,6 +321,7 @@ const DashboardLayout = ({ children, navItems, title }) => {
         });
 
         return () => {
+            unsubscribeAdminOrder();
             unsubscribeSOS();
         };
     }, [role]);
@@ -395,8 +419,13 @@ const DashboardLayout = ({ children, navItems, title }) => {
 
     const handleAcceptOrder = async (orderId) => {
         try {
-            await sellerApi.updateOrderStatus(orderId, { status: 'confirmed' });
-            toast.success(`Order #${orderId} Accepted!`);
+            if (role === 'admin') {
+                await adminApi.adminAcceptOrder(orderId);
+                toast.success(`Order #${orderId} Accepted & broadcasted to riders!`);
+            } else {
+                await sellerApi.updateOrderStatus(orderId, { status: 'confirmed' });
+                toast.success(`Order #${orderId} Accepted!`);
+            }
             stopOrderRingtone();
             setNewOrderAlert(null);
         } catch (error) {
@@ -418,7 +447,11 @@ const DashboardLayout = ({ children, navItems, title }) => {
 
     const handleDeclineOrder = async (orderId) => {
         try {
-            await sellerApi.updateOrderStatus(orderId, { status: 'cancelled' });
+            if (role === 'admin') {
+                await adminApi.adminRejectOrder(orderId, { reason: 'Rejected by admin' });
+            } else {
+                await sellerApi.updateOrderStatus(orderId, { status: 'cancelled' });
+            }
             toast.error(`Order #${orderId} Declined`);
             stopOrderRingtone();
             setNewOrderAlert(null);

@@ -44,6 +44,77 @@ const OrderDetail = () => {
     const [eligibilityData, setEligibilityData] = useState(null);
     const [isEvaluating, setIsEvaluating] = useState(false);
     const [isAssigning, setIsAssigning] = useState(false);
+    const [riders, setRiders] = useState([]);
+    const [selectedRiderId, setSelectedRiderId] = useState('');
+    const [riderActionLoading, setRiderActionLoading] = useState(false);
+
+    useEffect(() => {
+        const loadRiders = async () => {
+            try {
+                const res = await adminApi.getDeliveryPartners({ limit: 100 });
+                const list = res.data?.result?.items || res.data?.result?.deliveryPartners || res.data?.result || [];
+                setRiders(Array.isArray(list) ? list : []);
+            } catch (_) {}
+        };
+        loadRiders();
+    }, []);
+
+    const handleAdminAcceptBroadcast = async () => {
+        setRiderActionLoading(true);
+        try {
+            await adminApi.adminAcceptOrder(orderId);
+            showToast("Order accepted & broadcasted to nearby riders!", "success");
+            fetchDetail();
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to accept & broadcast order", "error");
+        } finally {
+            setRiderActionLoading(false);
+        }
+    };
+
+    const handleAdminRejectOrder = async () => {
+        setRiderActionLoading(true);
+        try {
+            await adminApi.adminRejectOrder(orderId, { reason: "Rejected by store" });
+            showToast("Order rejected and cancelled", "success");
+            fetchDetail();
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to reject order", "error");
+        } finally {
+            setRiderActionLoading(false);
+        }
+    };
+
+    const handleAdminRebroadcast = async () => {
+        setRiderActionLoading(true);
+        try {
+            await adminApi.adminBroadcastOrder(orderId);
+            showToast("Order re-broadcasted to online riders!", "success");
+            fetchDetail();
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to broadcast order", "error");
+        } finally {
+            setRiderActionLoading(false);
+        }
+    };
+
+    const handleManualAssignRider = async () => {
+        if (!selectedRiderId) {
+            showToast("Please select a delivery boy first", "error");
+            return;
+        }
+        setRiderActionLoading(true);
+        try {
+            await adminApi.adminAssignRider(orderId, selectedRiderId);
+            showToast("Delivery partner assigned successfully!", "success");
+            setSelectedRiderId('');
+            fetchDetail();
+        } catch (err) {
+            showToast(err.response?.data?.message || "Failed to assign delivery partner", "error");
+        } finally {
+            setRiderActionLoading(false);
+        }
+    };
     const invoiceRef = useRef(null);
 
     const fetchDetail = async () => {
@@ -338,6 +409,92 @@ const OrderDetail = () => {
                                 <span className="text-2xl font-black text-fuchsia-600">₹{order.pricing?.total || 0}</span>
                             </div>
                         </div>
+                    </Card>
+
+                    {/* Single-Vendor Admin Fulfillment & Rider Dispatch */}
+                    <Card className="border-none shadow-xl ring-1 ring-slate-100 bg-white rounded-2xl p-6 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                                <Truck className="h-4 w-4 text-primary" />
+                                Store Fulfillment &amp; Rider Dispatch
+                            </h4>
+                            <Badge
+                                variant={order.deliveryBoy ? "success" : "warning"}
+                                className="text-[9px] font-black uppercase"
+                            >
+                                {order.workflowStatus || order.status || "PENDING"}
+                            </Badge>
+                        </div>
+
+                        {order.deliveryBoy && (
+                            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+                                <div>
+                                    <p className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">Assigned Delivery Partner</p>
+                                    <p className="text-sm font-black text-slate-900 mt-0.5">
+                                        {typeof order.deliveryBoy === 'object' ? (order.deliveryBoy.name || 'Rider') : 'Rider Assigned'}
+                                    </p>
+                                    {typeof order.deliveryBoy === 'object' && order.deliveryBoy.phone && (
+                                        <p className="text-xs font-semibold text-slate-600">{order.deliveryBoy.phone}</p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {order.status !== 'delivered' && order.status !== 'cancelled' && (
+                            <div className="space-y-4">
+                                {(order.status === 'pending' || order.workflowStatus === 'SELLER_PENDING') && (
+                                    <div className="flex flex-wrap gap-3">
+                                        <button
+                                            type="button"
+                                            disabled={riderActionLoading}
+                                            onClick={handleAdminAcceptBroadcast}
+                                            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all disabled:opacity-50"
+                                        >
+                                            {riderActionLoading ? "Processing..." : "Accept & Broadcast to Riders"}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={riderActionLoading}
+                                            onClick={handleAdminRejectOrder}
+                                            className="px-5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-black text-xs uppercase tracking-wider rounded-xl transition-all disabled:opacity-50"
+                                        >
+                                            Reject Order
+                                        </button>
+                                    </div>
+                                )}
+
+                                <div className="flex flex-col sm:flex-row gap-3 pt-2 border-t border-slate-100">
+                                    <select
+                                        value={selectedRiderId}
+                                        onChange={(e) => setSelectedRiderId(e.target.value)}
+                                        className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                                    >
+                                        <option value="">Select delivery boy to assign manually...</option>
+                                        {riders.map((r) => (
+                                            <option key={r._id} value={r._id}>
+                                                {r.name || 'Rider'} {r.phone ? `(${r.phone})` : ''} {r.isOnline ? '• Online' : '• Offline'}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        disabled={riderActionLoading || !selectedRiderId}
+                                        onClick={handleManualAssignRider}
+                                        className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all disabled:opacity-50"
+                                    >
+                                        Assign Rider
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={riderActionLoading}
+                                        onClick={handleAdminRebroadcast}
+                                        className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-xl transition-all disabled:opacity-50"
+                                    >
+                                        Re-Broadcast
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </Card>
 
                     {/* Warehouse Node & Fulfillment State */}

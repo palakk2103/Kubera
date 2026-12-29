@@ -40,6 +40,10 @@ import {
   requestReturnDropOtp,
   verifyReturnDropOtp,
   getOrderRoute,
+  adminAcceptOrder,
+  adminRejectOrder,
+  adminBroadcastOrder,
+  adminAssignRider,
 } from "../controller/orderWorkflowController.js";
 import {
   verifyToken,
@@ -264,6 +268,32 @@ router.get(
   allowRoles("customer", "user", "delivery", "seller", "admin", "warehouse"),
   requireApprovedSeller,
   getOrderRoute,
+);
+
+// Single-vendor Admin order fulfillment & rider broadcast
+router.post(
+  "/admin/:orderId/accept",
+  verifyToken,
+  allowRoles("admin"),
+  adminAcceptOrder,
+);
+router.post(
+  "/admin/:orderId/reject",
+  verifyToken,
+  allowRoles("admin"),
+  adminRejectOrder,
+);
+router.post(
+  "/admin/:orderId/broadcast",
+  verifyToken,
+  allowRoles("admin"),
+  adminBroadcastOrder,
+);
+router.post(
+  "/admin/:orderId/assign-rider",
+  verifyToken,
+  allowRoles("admin"),
+  adminAssignRider,
 );
 
 export default router;

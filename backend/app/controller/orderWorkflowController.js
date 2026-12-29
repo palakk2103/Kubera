@@ -5,6 +5,10 @@ import {
   advanceDeliveryRiderUiAtomic,
   requestHandoffOtpAtomic,
   verifyHandoffOtpAndDeliver,
+  adminAcceptAndBroadcastAtomic,
+  adminRejectAtomic,
+  adminRebroadcastOrder,
+  adminAssignRiderAtomic,
 } from "../services/orderWorkflowService.js";
 import { getCachedRoute } from "../services/mapsRouteService.js";
 import { geocodeAddress } from "../services/mapsGeocodeService.js";
@@ -531,6 +535,51 @@ export const verifyReturnDropOtp = async (req, res) => {
     ]);
 
     return handleResponse(res, 200, "Return delivery complete! Admin will review the product.", order);
+  } catch (e) {
+    return handleResponse(res, e.statusCode || 500, e.message);
+  }
+};
+
+export const adminAcceptOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const result = await adminAcceptAndBroadcastAtomic(orderId);
+    return handleResponse(res, 200, "Order accepted and broadcasted to riders", result);
+  } catch (e) {
+    return handleResponse(res, e.statusCode || 500, e.message);
+  }
+};
+
+export const adminRejectOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { reason } = req.body || {};
+    const order = await adminRejectAtomic(orderId, reason);
+    return handleResponse(res, 200, "Order rejected and cancelled", order);
+  } catch (e) {
+    return handleResponse(res, e.statusCode || 500, e.message);
+  }
+};
+
+export const adminBroadcastOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const result = await adminRebroadcastOrder(orderId);
+    return handleResponse(res, 200, "Order broadcasted to online riders", result);
+  } catch (e) {
+    return handleResponse(res, e.statusCode || 500, e.message);
+  }
+};
+
+export const adminAssignRider = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { deliveryBoyId } = req.body || {};
+    if (!deliveryBoyId) {
+      return handleResponse(res, 400, "deliveryBoyId is required");
+    }
+    const order = await adminAssignRiderAtomic(orderId, deliveryBoyId);
+    return handleResponse(res, 200, "Delivery partner assigned successfully", order);
   } catch (e) {
     return handleResponse(res, e.statusCode || 500, e.message);
   }

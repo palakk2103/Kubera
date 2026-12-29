@@ -29,6 +29,15 @@ export const adminOrdersApi = {
         axiosInstance.get(`/admin/orders/${orderId}/warehouse-eligibility`),
     assignWarehouse: (orderId, data) =>
         axiosInstance.post(`/admin/orders/${orderId}/assign-warehouse`, data),
+    // Single-vendor Admin Order Acceptance & Rider Broadcast
+    adminAcceptOrder: (orderId) =>
+        axiosInstance.post(`/orders/admin/${orderId}/accept`),
+    adminRejectOrder: (orderId, data = {}) =>
+        axiosInstance.post(`/orders/admin/${orderId}/reject`, data),
+    adminBroadcastOrder: (orderId) =>
+        axiosInstance.post(`/orders/admin/${orderId}/broadcast`),
+    adminAssignRider: (orderId, deliveryBoyId) =>
+        axiosInstance.post(`/orders/admin/${orderId}/assign-rider`, { deliveryBoyId }),
 };
 
 export default adminOrdersApi;
