@@ -50,6 +50,18 @@ const orderSchema = new mongoose.Schema(
         },
         variantSlot: String,
         image: String,
+        hsnCode: {
+          type: String,
+          default: "",
+        },
+        gstPercent: {
+          type: Number,
+          default: 0,
+        },
+        gstAmount: {
+          type: Number,
+          default: 0,
+        },
       },
     ],
     address: {

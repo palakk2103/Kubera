@@ -50,6 +50,17 @@ const productSchema = new mongoose.Schema(
             type: String,
             trim: true,
         },
+        hsnCode: {
+            type: String,
+            trim: true,
+            default: "",
+        },
+        gstPercent: {
+            type: Number,
+            default: 0,
+            min: 0,
+            max: 100,
+        },
         tags: [{
             type: String,
             trim: true,

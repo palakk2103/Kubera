@@ -322,7 +322,7 @@ export async function hydrateOrderItems(
 
   const productQuery = Product.find({ _id: { $in: productIds } })
     .select(
-      "_id name salePrice price mainImage headerId sellerId warehouseId status approvalStatus variants shippingWeight shippingLength shippingBreadth shippingHeight",
+      "_id name salePrice price mainImage headerId sellerId warehouseId status approvalStatus variants hsnCode gstPercent shippingWeight shippingLength shippingBreadth shippingHeight",
     )
     .lean();
   if (session) productQuery.session(session);
@@ -367,6 +367,16 @@ export async function hydrateOrderItems(
     const inferredUnitPrice = enforceServerPricing
       ? serverUnitPrice
       : normalizeLinePrice(item.price) || serverUnitPrice;
+    const hsnCode = String(product.hsnCode || "").trim();
+    const gstPercent = Number.isFinite(Number(product.gstPercent))
+      ? Math.max(0, Math.min(100, Number(product.gstPercent)))
+      : 0;
+    const lineTotal = roundCurrency(inferredUnitPrice * quantity);
+    // GST-inclusive breakdown: GST is already included in the product price
+    const gstAmount =
+      gstPercent > 0
+        ? roundCurrency(lineTotal - lineTotal / (1 + gstPercent / 100))
+        : 0;
 
     return {
       productId,
@@ -379,6 +389,9 @@ export async function hydrateOrderItems(
       ...(product.warehouseId ? { warehouseId: String(product.warehouseId) } : {}),
       variantSku: rawVariantSku || "",
       variantName: resolvedVariant ? String(resolvedVariant?.name || "").trim() : "",
+      hsnCode,
+      gstPercent,
+      gstAmount,
       shippingWeight: product.shippingWeight ?? null,
       shippingLength: product.shippingLength ?? null,
       shippingBreadth: product.shippingBreadth ?? null,

@@ -5,6 +5,7 @@ import Order from "../models/order.js";
 import Product from "../models/product.js";
 import User from "../models/customer.js";
 import Admin from "../models/admin.js";
+import Setting from "../models/setting.js";
 import Transaction from "../models/transaction.js";
 import Coupon from "../models/coupon.js";
 import { WORKFLOW_STATUS, DEFAULT_SELLER_TIMEOUT_MS } from "../constants/orderWorkflow.js";
@@ -46,6 +47,10 @@ import {
   validateIdempotencyKey,
 } from "./idempotencyService.js";
 import { buildCheckoutPricingSnapshot } from "./checkoutPricingService.js";
+import {
+  checkCustomerDeliveryRadius,
+  evaluateStoreStatus,
+} from "./storeAvailabilityService.js";
 import { emitNotificationEvent } from "../modules/notifications/notification.emitter.js";
 import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.constants.js";
 import * as logger from "./logger.js";
@@ -79,6 +84,9 @@ function mapOrderItemsForPersistence(hydratedItems = []) {
     price: item.price,
     variantSlot: String(item.variantSku || item.variantSlot || "").trim() || undefined,
     image: item.image || "",
+    hsnCode: String(item.hsnCode || "").trim(),
+    gstPercent: Number(item.gstPercent || 0),
+    gstAmount: Number(item.gstAmount || 0),
   }));
 }
 
@@ -387,6 +395,31 @@ export async function placeOrderAtomic({
     const source = placementSource(normalizedPayload);
     const walletAmount = Math.max(0, Number(normalizedPayload.walletAmount || 0));
     const tipAmount = Math.max(0, Number(normalizedPayload.tipAmount || 0));
+
+    // 0. Enforce single-vendor store hours / manual close & delivery radius
+    const storeSettings = await Setting.findOne({}).session(session).lean();
+    if (storeSettings) {
+      const storeStatus = evaluateStoreStatus(storeSettings);
+      if (!storeStatus.isOpen) {
+        const err = new Error(storeStatus.message || "Store is currently closed.");
+        err.statusCode = 400;
+        err.code = "STORE_CLOSED";
+        throw err;
+      }
+
+      const radiusCheck = checkCustomerDeliveryRadius(
+        storeSettings,
+        normalizedAddress?.location,
+      );
+      if (!radiusCheck.withinRadius) {
+        const err = new Error(
+          `We don't deliver here yet. Delivery is available within ${radiusCheck.radiusKm} km of our store.`,
+        );
+        err.statusCode = 400;
+        err.code = "OUTSIDE_DELIVERY_RADIUS";
+        throw err;
+      }
+    }
 
     // 1. Fetch user and validate wallet
     // Audit Phase 4 (M-4): read the canonical wallet balance (Wallet first,

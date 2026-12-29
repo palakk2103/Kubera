@@ -93,16 +93,16 @@ const settingSchema = new mongoose.Schema(
         deliveryPricingMode: {
             type: String,
             enum: ALL_DELIVERY_PRICING_MODES,
-            default: "distance_based",
+            default: "fixed_price",
         },
         pricingMode: {
             type: String,
             enum: ALL_DELIVERY_PRICING_MODES,
-            default: "distance_based",
+            default: "fixed_price",
         },
         customerBaseDeliveryFee: {
             type: Number,
-            default: 30,
+            default: 0,
             min: 0,
         },
         riderBasePayout: {
@@ -112,7 +112,7 @@ const settingSchema = new mongoose.Schema(
         },
         baseDeliveryCharge: {
             type: Number,
-            default: 30,
+            default: 0,
             min: 0,
         },
         baseDistanceCapacityKm: {
@@ -137,8 +137,44 @@ const settingSchema = new mongoose.Schema(
         },
         fixedDeliveryFee: {
             type: Number,
-            default: 30,
+            default: 0,
             min: 0,
+        },
+        /** Single-vendor store location & delivery radius */
+        storeLocation: {
+            lat: { type: Number, default: null },
+            lng: { type: Number, default: null },
+            address: { type: String, default: "" },
+        },
+        deliveryRadiusKm: {
+            type: Number,
+            default: 10,
+            min: 0,
+        },
+        enforceDeliveryRadius: {
+            type: Boolean,
+            default: true,
+        },
+        deliveryEtaText: {
+            type: String,
+            default: "15-30 min",
+        },
+        /** Store opening / closing schedule & manual close toggle */
+        isStoreManuallyClosed: {
+            type: Boolean,
+            default: false,
+        },
+        enforceStoreHours: {
+            type: Boolean,
+            default: true,
+        },
+        storeOpeningTime: {
+            type: String,
+            default: "06:00",
+        },
+        storeClosingTime: {
+            type: String,
+            default: "23:00",
         },
         handlingFeeStrategy: {
             type: String,

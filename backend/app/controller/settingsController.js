@@ -7,6 +7,7 @@ import {
   DEFAULT_PRODUCT_APPROVAL_CONFIG,
   normalizeProductApprovalConfig,
 } from "../services/productModerationService.js";
+import { evaluateStoreStatus } from "../services/storeAvailabilityService.js";
 
 /** Allowed keys for settings update (strip unknown keys) */
 const ALLOWED_KEYS = [
@@ -45,6 +46,14 @@ const ALLOWED_KEYS = [
   "deliveryPartnerRatePerKm",
   "fleetCommissionRatePerKm",
   "fixedDeliveryFee",
+  "storeLocation",
+  "deliveryRadiusKm",
+  "enforceDeliveryRadius",
+  "deliveryEtaText",
+  "isStoreManuallyClosed",
+  "enforceStoreHours",
+  "storeOpeningTime",
+  "storeClosingTime",
   "handlingFeeStrategy",
   "codEnabled",
   "onlineEnabled",
@@ -106,8 +115,8 @@ const updateSettingsSchema = Joi.object({
   metaKeywords: Joi.string().allow("").max(1000),
   keywords: Joi.array().items(Joi.string().max(200)),
   returnDeliveryCommission: Joi.number().min(0),
-  deliveryPricingMode: Joi.string().valid("fixed_price", "distance_based"),
-  pricingMode: Joi.string().valid("fixed_price", "distance_based"),
+  deliveryPricingMode: Joi.string().valid("fixed_price", "distance_based", "shiprocket_dynamic"),
+  pricingMode: Joi.string().valid("fixed_price", "distance_based", "shiprocket_dynamic"),
   customerBaseDeliveryFee: Joi.number().min(0),
   riderBasePayout: Joi.number().min(0),
   baseDeliveryCharge: Joi.number().min(0),
@@ -116,6 +125,18 @@ const updateSettingsSchema = Joi.object({
   deliveryPartnerRatePerKm: Joi.number().min(0),
   fleetCommissionRatePerKm: Joi.number().min(0),
   fixedDeliveryFee: Joi.number().min(0),
+  storeLocation: Joi.object({
+    lat: Joi.number().min(-90).max(90).allow(null),
+    lng: Joi.number().min(-180).max(180).allow(null),
+    address: Joi.string().allow("").max(500),
+  }).unknown(true),
+  deliveryRadiusKm: Joi.number().min(0).max(500),
+  enforceDeliveryRadius: Joi.boolean(),
+  deliveryEtaText: Joi.string().allow("").max(60),
+  isStoreManuallyClosed: Joi.boolean(),
+  enforceStoreHours: Joi.boolean(),
+  storeOpeningTime: Joi.string().pattern(/^\d{1,2}:\d{2}$/).allow(""),
+  storeClosingTime: Joi.string().pattern(/^\d{1,2}:\d{2}$/).allow(""),
   handlingFeeStrategy: Joi.string().valid(
     "highest_category_fee",
     "sum_of_category_fees",
@@ -162,7 +183,7 @@ export const getPublicSettings = async (req, res) => {
       async () => {
         const existing = await Setting.findOne(filter)
           .select(
-            "appName supportEmail supportPhone currencySymbol currencyCode timezone logoUrl faviconUrl primaryColor secondaryColor companyName taxId address facebook twitter instagram linkedin youtube playStoreLink appStoreLink metaTitle metaDescription metaKeywords keywords returnDeliveryCommission deliveryPricingMode pricingMode customerBaseDeliveryFee riderBasePayout baseDeliveryCharge baseDistanceCapacityKm incrementalKmSurcharge deliveryPartnerRatePerKm fleetCommissionRatePerKm fixedDeliveryFee handlingFeeStrategy codEnabled onlineEnabled lowStockAlertsEnabled productApproval categoriesBanner homeVideoBanner createdAt",
+            "appName supportEmail supportPhone currencySymbol currencyCode timezone logoUrl faviconUrl primaryColor secondaryColor companyName taxId address facebook twitter instagram linkedin youtube playStoreLink appStoreLink metaTitle metaDescription metaKeywords keywords returnDeliveryCommission deliveryPricingMode pricingMode customerBaseDeliveryFee riderBasePayout baseDeliveryCharge baseDistanceCapacityKm incrementalKmSurcharge deliveryPartnerRatePerKm fleetCommissionRatePerKm fixedDeliveryFee storeLocation deliveryRadiusKm enforceDeliveryRadius deliveryEtaText isStoreManuallyClosed enforceStoreHours storeOpeningTime storeClosingTime handlingFeeStrategy codEnabled onlineEnabled lowStockAlertsEnabled productApproval categoriesBanner homeVideoBanner createdAt",
           )
           .lean();
         return existing || null;
@@ -177,6 +198,7 @@ export const getPublicSettings = async (req, res) => {
     }
 
     settings.productApproval = normalizeProductApprovalConfig(settings || {});
+    settings.storeStatus = evaluateStoreStatus(settings);
 
     return handleResponse(res, 200, "Settings fetched successfully", settings);
   } catch (error) {

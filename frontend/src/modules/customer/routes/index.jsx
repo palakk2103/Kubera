@@ -23,6 +23,7 @@ import KitDetailPage from '../pages/KitDetailPage';
 import CheckoutPage from '../pages/CheckoutPage';
 import PaymentStatusPage from '../pages/PaymentStatusPage';
 import ScrollToTop from '../components/shared/ScrollToTop';
+import StoreAvailabilityGuard from '../components/shared/StoreAvailabilityGuard';
 import { WishlistProvider } from '../context/WishlistContext';
 import { CartProvider } from '../context/CartContext';
 import { CartAnimationProvider } from '../context/CartAnimationContext';
@@ -39,6 +40,7 @@ const CustomerRoutes = () => {
                     <CartAnimationProvider>
                         <PageTransitionProvider>
                             <ScrollToTop />
+                            <StoreAvailabilityGuard>
                             <Routes>
                                 <Route path="/" element={<Home />} />
                                 <Route path="categories" element={<CategoriesPage />} />
@@ -66,6 +68,7 @@ const CustomerRoutes = () => {
                                 <Route path="profile/edit" element={<ProtectedRoute><EditProfilePage /></ProtectedRoute>} />
                                 <Route path="profile/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
                             </Routes>
+                            </StoreAvailabilityGuard>
                         </PageTransitionProvider>
                     </CartAnimationProvider>
                 </CartProvider>

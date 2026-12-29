@@ -22,9 +22,12 @@ import {
     Loader2,
     X,
     MessageSquare,
+    Clock,
+    Store,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@shared/components/ui/Toast';
+import MapPicker from '@shared/components/MapPicker';
 import { adminSettingsApi } from '../services/api/settingsApi';
 import { useSettings } from '@core/context/SettingsContext';
 
@@ -61,6 +64,7 @@ const AdminSettings = () => {
 
     const [logoUploading, setLogoUploading] = useState(false);
     const [faviconUploading, setFaviconUploading] = useState(false);
+    const [isMapOpen, setIsMapOpen] = useState(false);
     const logoInputRef = useRef(null);
     const faviconInputRef = useRef(null);
 
@@ -91,6 +95,18 @@ const AdminSettings = () => {
         metaKeywords: '',
         keywords: [],
         returnDeliveryCommission: 0,
+        storeLocation: {
+            lat: null,
+            lng: null,
+            address: '',
+        },
+        deliveryRadiusKm: 10,
+        enforceDeliveryRadius: true,
+        deliveryEtaText: '15-30 min',
+        isStoreManuallyClosed: false,
+        enforceStoreHours: true,
+        storeOpeningTime: '06:00',
+        storeClosingTime: '23:00',
         lowStockAlertsEnabled: true,
         productApproval: {
             sellerCreateRequiresApproval: false,
@@ -137,6 +153,18 @@ const AdminSettings = () => {
                         productApproval: normalizeProductApprovalConfig(data || {}),
                         keywords: Array.isArray(data.keywords) ? data.keywords : (data.metaKeywords ? data.metaKeywords.split(',').map(k => k.trim()).filter(Boolean) : []),
                         returnDeliveryCommission: data.returnDeliveryCommission ?? 0,
+                        storeLocation: {
+                            lat: data.storeLocation?.lat ?? null,
+                            lng: data.storeLocation?.lng ?? null,
+                            address: data.storeLocation?.address || '',
+                        },
+                        deliveryRadiusKm: data.deliveryRadiusKm ?? 10,
+                        enforceDeliveryRadius: data.enforceDeliveryRadius !== false,
+                        deliveryEtaText: data.deliveryEtaText || '15-30 min',
+                        isStoreManuallyClosed: Boolean(data.isStoreManuallyClosed),
+                        enforceStoreHours: data.enforceStoreHours !== false,
+                        storeOpeningTime: data.storeOpeningTime || '06:00',
+                        storeClosingTime: data.storeClosingTime || '23:00',
                         categoriesBanner: {
                             ...defaultSettings.categoriesBanner,
                             ...(data.categoriesBanner || {}),
@@ -367,6 +395,7 @@ const AdminSettings = () => {
 
     const tabs = [
         { id: 'general', label: 'General', icon: Settings },
+        { id: 'storeDelivery', label: 'Store & Delivery', icon: Store },
         { id: 'branding', label: 'Branding', icon: Globe },
         { id: 'legal', label: 'Legal & Contact', icon: Building2 },
         { id: 'social', label: 'Social & Apps', icon: Share2 },
@@ -446,6 +475,231 @@ const AdminSettings = () => {
                     )}
 
                     {/* General Settings */}
+                    {activeTab === 'storeDelivery' && (
+                        <Card className="p-6 md:p-8 border-none shadow-sm ring-1 ring-slate-100 rounded-3xl space-y-8 animate-in fade-in duration-300">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                                <div>
+                                    <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                                        <Store className="h-5 w-5 text-brand-600" />
+                                        Store Location, Radius & Timings
+                                    </h3>
+                                    <p className="text-xs font-medium text-slate-500 mt-1">
+                                        Control your shop pin, delivery radius (e.g. 10 km), ETA, and open/close schedule. Delivery charges can be edited in Billing &amp; Charges.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleSave}
+                                    disabled={isSaving}
+                                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+                                >
+                                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                                    Save Store Settings
+                                </button>
+                            </div>
+
+                            {/* Store Open / Manual Close */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-900">Close Store Manually</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Turn ON to immediately close the store for customers (shows Store Closed + timings).
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleInputChange('isStoreManuallyClosed', !settings.isStoreManuallyClosed)}
+                                        className={cn(
+                                            "relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200",
+                                            settings.isStoreManuallyClosed ? "bg-rose-500" : "bg-emerald-500"
+                                        )}
+                                    >
+                                        <span
+                                            className={cn(
+                                                "pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200",
+                                                settings.isStoreManuallyClosed ? "translate-x-5" : "translate-x-0"
+                                            )}
+                                        />
+                                    </button>
+                                </div>
+
+                                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-900">Enforce Store Timings</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Automatically show Store Closed outside opening and closing hours.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleInputChange('enforceStoreHours', !settings.enforceStoreHours)}
+                                        className={cn(
+                                            "relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200",
+                                            settings.enforceStoreHours ? "bg-brand-600" : "bg-slate-300"
+                                        )}
+                                    >
+                                        <span
+                                            className={cn(
+                                                "pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200",
+                                                settings.enforceStoreHours ? "translate-x-5" : "translate-x-0"
+                                            )}
+                                        />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Opening & Closing Times */}
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Clock className="h-3.5 w-3.5" /> Opening Time (IST)
+                                    </label>
+                                    <input
+                                        type="time"
+                                        value={settings.storeOpeningTime || '06:00'}
+                                        onChange={(e) => handleInputChange('storeOpeningTime', e.target.value)}
+                                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-brand-500/20"
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Clock className="h-3.5 w-3.5" /> Closing Time (IST)
+                                    </label>
+                                    <input
+                                        type="time"
+                                        value={settings.storeClosingTime || '23:00'}
+                                        onChange={(e) => handleInputChange('storeClosingTime', e.target.value)}
+                                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-brand-500/20"
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        Delivery ETA Text
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={settings.deliveryEtaText || ''}
+                                        onChange={(e) => handleInputChange('deliveryEtaText', e.target.value)}
+                                        placeholder="e.g. 15-30 min"
+                                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-brand-500/20"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Delivery Radius */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        Delivery Radius (km)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="500"
+                                        step="0.5"
+                                        value={settings.deliveryRadiusKm ?? 10}
+                                        onChange={(e) => handleInputChange('deliveryRadiusKm', e.target.value === '' ? 0 : Number(e.target.value))}
+                                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-brand-500/20"
+                                    />
+                                    <p className="text-[11px] text-slate-400">
+                                        Customers outside this radius will see &ldquo;We don&apos;t deliver here yet&rdquo;.
+                                    </p>
+                                </div>
+                                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-900">Enforce Delivery Radius</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Block orders and catalog outside the configured delivery radius.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleInputChange('enforceDeliveryRadius', !settings.enforceDeliveryRadius)}
+                                        className={cn(
+                                            "relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200",
+                                            settings.enforceDeliveryRadius ? "bg-brand-600" : "bg-slate-300"
+                                        )}
+                                    >
+                                        <span
+                                            className={cn(
+                                                "pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200",
+                                                settings.enforceDeliveryRadius ? "translate-x-5" : "translate-x-0"
+                                            )}
+                                        />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Store Map Pin */}
+                            <div className="pt-4 border-t border-slate-100 space-y-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                                            <MapPin className="h-4 w-4 text-brand-600" />
+                                            Store Location (Map Pin)
+                                        </p>
+                                        <p className="text-xs text-slate-500">
+                                            Set your shop coordinates so distance is measured accurately from here.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsMapOpen(true)}
+                                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition-all"
+                                    >
+                                        <MapPin className="h-4 w-4" />
+                                        Pick on Map
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div className="space-y-1.5">
+                                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Latitude</label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            value={settings.storeLocation?.lat ?? ''}
+                                            onChange={(e) => handleInputChange('storeLocation', {
+                                                ...(settings.storeLocation || {}),
+                                                lat: e.target.value === '' ? null : Number(e.target.value),
+                                            })}
+                                            placeholder="e.g. 22.7196"
+                                            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Longitude</label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            value={settings.storeLocation?.lng ?? ''}
+                                            onChange={(e) => handleInputChange('storeLocation', {
+                                                ...(settings.storeLocation || {}),
+                                                lng: e.target.value === '' ? null : Number(e.target.value),
+                                            })}
+                                            placeholder="e.g. 75.8577"
+                                            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Shop Address Label</label>
+                                        <input
+                                            type="text"
+                                            value={settings.storeLocation?.address || ''}
+                                            onChange={(e) => handleInputChange('storeLocation', {
+                                                ...(settings.storeLocation || {}),
+                                                address: e.target.value,
+                                            })}
+                                            placeholder="Enter shop landmark / address"
+                                            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </Card>
+                    )}
+
                     {activeTab === 'general' && (
                         <Card className="border-none shadow-xl ring-1 ring-slate-100 bg-white rounded-xl overflow-hidden">
                             <div className="p-6 border-b border-slate-50 bg-slate-50/30 flex items-center justify-between">
@@ -1091,6 +1345,26 @@ const AdminSettings = () => {
                     )}
                 </div>
             </div>
+
+            {isMapOpen && (
+                <MapPicker
+                    isOpen={isMapOpen}
+                    onClose={() => setIsMapOpen(false)}
+                    onConfirm={(loc) => {
+                        handleInputChange('storeLocation', {
+                            lat: loc.lat,
+                            lng: loc.lng,
+                            address: loc.address || settings.storeLocation?.address || '',
+                        });
+                        setIsMapOpen(false);
+                    }}
+                    initialLocation={
+                        settings.storeLocation?.lat != null && settings.storeLocation?.lng != null
+                            ? { lat: settings.storeLocation.lat, lng: settings.storeLocation.lng }
+                            : null
+                    }
+                />
+            )}
         </div>
     );
 };

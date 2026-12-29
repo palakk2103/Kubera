@@ -18,18 +18,18 @@ import { adminApi } from '../services/adminApi';
 const BillingCharges = () => {
     const { showToast } = useToast();
     const [isSaving, setIsSaving] = useState(false);
-    const [deliveryMode, setDeliveryMode] = useState('distance'); // 'fixed', 'distance', or 'shiprocket_dynamic'
+    const [deliveryMode, setDeliveryMode] = useState('fixed'); // 'fixed', 'distance', or 'shiprocket_dynamic'
     const [returnDeliveryCommission, setReturnDeliveryCommission] = useState(0);
 
     const [config, setConfig] = useState({
         platformFee: 0,
         freeDeliveryThreshold: 0,
-        baseCharge: 30,
+        baseCharge: 0,
         riderBasePayout: 30,
         baseDistance: 0.5,
         extraPerKm: 10,
         deliveryPartnerRatePerKm: 5,
-        fixedCharge: 30,
+        fixedCharge: 0,
         handlingFeeStrategy: "highest_category_fee",
         codEnabled: true,
         onlineEnabled: true,

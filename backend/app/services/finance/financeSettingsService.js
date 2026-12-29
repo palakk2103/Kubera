@@ -6,13 +6,13 @@ import {
 import { roundCurrency } from "../../utils/money.js";
 
 const DEFAULT_FINANCE_SETTINGS = {
-  deliveryPricingMode: DELIVERY_PRICING_MODE.DISTANCE_BASED,
-  customerBaseDeliveryFee: 30,
+  deliveryPricingMode: DELIVERY_PRICING_MODE.FIXED_PRICE,
+  customerBaseDeliveryFee: 0,
   riderBasePayout: 30,
   baseDistanceCapacityKm: 0.5,
   incrementalKmSurcharge: 10,
   deliveryPartnerRatePerKm: 5,
-  fixedDeliveryFee: 30,
+  fixedDeliveryFee: 0,
   handlingFeeStrategy: HANDLING_FEE_STRATEGY.HIGHEST_CATEGORY_FEE,
   codEnabled: true,
   onlineEnabled: true,
