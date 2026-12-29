@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@core/context/AuthContext';
 import { useSettings } from '@core/context/SettingsContext';
 import { useTranslation } from '@core/context/LanguageContext';
-import { ChevronLeft, Mail, Phone, ArrowLeft, X } from 'lucide-react';
+import { ChevronLeft, Phone, ArrowLeft, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { customerApi } from '../services/customerApi';
 
@@ -11,7 +11,6 @@ const CustomerAuth = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const [isLogin, setIsLogin] = useState(location.pathname !== '/signup');
-    const [authMethod, setAuthMethod] = useState('email'); // 'phone' | 'email' (email-only for now)
     const [isLoading, setIsLoading] = useState(false);
     const [showOtp, setShowOtp] = useState(false);
     const [timer, setTimer] = useState(0);
@@ -22,7 +21,6 @@ const CustomerAuth = () => {
 
     const [formData, setFormData] = useState({
         phone: '',
-        email: '',
         otp: '',
         name: '',
         referralCode: new URLSearchParams(window.location.search).get('ref') || ''
@@ -79,69 +77,35 @@ const CustomerAuth = () => {
     const handleSendOtp = async (e) => {
         e?.preventDefault();
 
-        if (authMethod === 'phone') {
-            const phoneTrimmed = formData.phone.trim().replace(/\D/g, '');
-            if (!phoneTrimmed || phoneTrimmed.length < 10) {
-                toast.error(t('enterValidPhone') || 'Please enter a valid 10-digit mobile number');
-                return;
-            }
-            if (!isLogin && !formData.name.trim()) {
-                toast.error(t('enterFullName'));
-                return;
-            }
+        const phoneTrimmed = formData.phone.trim().replace(/\D/g, '');
+        if (!phoneTrimmed || phoneTrimmed.length < 10) {
+            toast.error(t('enterValidPhone') || 'Please enter a valid 10-digit mobile number');
+            return;
+        }
+        if (!isLogin && !formData.name.trim()) {
+            toast.error(t('enterFullName'));
+            return;
+        }
 
-            setIsLoading(true);
-            try {
-                if (isLogin) {
-                    await customerApi.sendLoginOtp({ phone: phoneTrimmed });
-                } else {
-                    await customerApi.sendSignupOtp({
-                        name: formData.name.trim(),
-                        phone: phoneTrimmed,
-                        referralCode: formData.referralCode
-                    });
-                }
-                setShowOtp(true);
-                setTimer(30);
-                toast.success('OTP sent to your mobile number!');
-            } catch (error) {
-                const apiMessage = error?.response?.data?.message || error?.message || 'Failed to send OTP';
-                toast.error(apiMessage);
-            } finally {
-                setIsLoading(false);
+        setIsLoading(true);
+        try {
+            if (isLogin) {
+                await customerApi.sendLoginOtp({ phone: phoneTrimmed });
+            } else {
+                await customerApi.sendSignupOtp({
+                    name: formData.name.trim(),
+                    phone: phoneTrimmed,
+                    referralCode: formData.referralCode
+                });
             }
-        } else {
-            const emailTrimmed = formData.email.trim();
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailTrimmed || !emailRegex.test(emailTrimmed)) {
-                toast.error('Please enter a valid email address');
-                return;
-            }
-            if (!isLogin && !formData.name.trim()) {
-                toast.error(t('enterFullName'));
-                return;
-            }
-
-            setIsLoading(true);
-            try {
-                if (isLogin) {
-                    await customerApi.sendLoginOtp({ email: emailTrimmed });
-                } else {
-                    await customerApi.sendSignupOtp({
-                        name: formData.name.trim(),
-                        email: emailTrimmed,
-                        referralCode: formData.referralCode
-                    });
-                }
-                setShowOtp(true);
-                setTimer(30);
-                toast.success('OTP sent to your email!');
-            } catch (error) {
-                const apiMessage = error?.response?.data?.message || error?.message || 'Failed to send OTP';
-                toast.error(apiMessage);
-            } finally {
-                setIsLoading(false);
-            }
+            setShowOtp(true);
+            setTimer(30);
+            toast.success('OTP sent to your mobile number!');
+        } catch (error) {
+            const apiMessage = error?.response?.data?.message || error?.message || 'Failed to send OTP';
+            toast.error(apiMessage);
+        } finally {
+            setIsLoading(false);
         }
     };
 
@@ -155,10 +119,7 @@ const CustomerAuth = () => {
         try {
             const payload = {
                 otp: formData.otp,
-                ...(authMethod === 'phone'
-                    ? { phone: formData.phone.trim().replace(/\D/g, '') }
-                    : { email: formData.email.trim() }
-                )
+                phone: formData.phone.trim().replace(/\D/g, '')
             };
             const response = await customerApi.verifyOtp(payload);
             const { token, customer } = response.data.result;
@@ -207,37 +168,9 @@ const CustomerAuth = () => {
                             </h2>
                             <p className="mt-1 text-xs text-gray-500">
                                 {isLogin
-                                    ? (authMethod === 'phone' ? (t('enterMobile') || 'Enter your mobile number to continue') : 'Enter your email address to continue')
+                                    ? (t('enterMobile') || 'Enter your mobile number to continue')
                                     : 'Fill in your details to create a new account'}
                             </p>
-                        </div>
-
-                        {/* Phone / Email Toggle Switch */}
-                        <div className="hidden mb-4 p-1 bg-gray-100/80 rounded-2xl items-center gap-1 border border-gray-200/60">
-                            <button
-                                type="button"
-                                onClick={() => setAuthMethod('phone')}
-                                className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                    authMethod === 'phone'
-                                        ? 'bg-white text-orange-600 shadow-xs border border-gray-200/50'
-                                        : 'text-gray-500 hover:text-gray-800'
-                                }`}
-                            >
-                                <Phone size={14} />
-                                <span>Phone Number</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setAuthMethod('email')}
-                                className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                    authMethod === 'email'
-                                        ? 'bg-white text-orange-600 shadow-xs border border-gray-200/50'
-                                        : 'text-gray-500 hover:text-gray-800'
-                                }`}
-                            >
-                                <Mail size={14} />
-                                <span>Email Address</span>
-                            </button>
                         </div>
 
                         <form className="space-y-3.5" onSubmit={handleSendOtp}>
@@ -267,39 +200,22 @@ const CustomerAuth = () => {
                                 </div>
                             )}
 
-                            {authMethod === 'phone' ? (
-                                <div className="relative flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:border-[#f97316] focus-within:ring-1 focus-within:ring-[#f97316] transition-all bg-white">
-                                    <div className="pl-4 pr-3 py-3 text-gray-600 font-bold text-sm border-r border-gray-200 bg-gray-50 flex items-center gap-1.5">
-                                        <Phone size={15} className="text-gray-400" />
-                                        <span>+91</span>
-                                    </div>
-                                    <input
-                                        required
-                                        type="tel"
-                                        name="phone"
-                                        maxLength={10}
-                                        value={formData.phone}
-                                        placeholder={t('enterMobile') || 'Enter 10-digit mobile number'}
-                                        className="w-full px-4 py-3 text-sm font-semibold text-gray-800 outline-none bg-transparent"
-                                        onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                                    />
+                            <div className="relative flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:border-[#f97316] focus-within:ring-1 focus-within:ring-[#f97316] transition-all bg-white">
+                                <div className="pl-4 pr-3 py-3 text-gray-600 font-bold text-sm border-r border-gray-200 bg-gray-50 flex items-center gap-1.5">
+                                    <Phone size={15} className="text-gray-400" />
+                                    <span>+91</span>
                                 </div>
-                            ) : (
-                                <div className="relative flex items-center border border-gray-200 rounded-xl overflow-hidden focus-within:border-[#f97316] focus-within:ring-1 focus-within:ring-[#f97316] transition-all bg-white">
-                                    <div className="pl-4 pr-3 py-3 text-gray-400 border-r border-gray-200 bg-gray-50 flex items-center justify-center">
-                                        <Mail size={18} />
-                                    </div>
-                                    <input
-                                        required
-                                        type="email"
-                                        name="email"
-                                        value={formData.email}
-                                        placeholder="Enter your email address"
-                                        className="w-full px-4 py-3 text-sm font-semibold text-gray-800 outline-none bg-transparent"
-                                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                    />
-                                </div>
-                            )}
+                                <input
+                                    required
+                                    type="tel"
+                                    name="phone"
+                                    maxLength={10}
+                                    value={formData.phone}
+                                    placeholder={t('enterMobile') || 'Enter 10-digit mobile number'}
+                                    className="w-full px-4 py-3 text-sm font-semibold text-gray-800 outline-none bg-transparent"
+                                    onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                                />
+                            </div>
 
                             <button
                                 type="submit"
@@ -330,7 +246,7 @@ const CustomerAuth = () => {
                                 <button
                                     onClick={() => setShowOtp(false)}
                                     className="p-1 text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
-                                    aria-label="Back to Phone/Email input"
+                                    aria-label="Back to Phone input"
                                 >
                                     <ArrowLeft size={18} />
                                 </button>
@@ -339,7 +255,7 @@ const CustomerAuth = () => {
                                 </h2>
                             </div>
                             <p className="mt-1 text-xs text-gray-500 ml-7">
-                                Sent to {authMethod === 'phone' ? `+91 ${formData.phone}` : formData.email}
+                                Sent to +91 {formData.phone}
                             </p>
                         </div>
 
