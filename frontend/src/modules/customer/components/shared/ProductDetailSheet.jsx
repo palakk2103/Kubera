@@ -79,7 +79,7 @@ const HIGHLIGHT_ICON_MAP = {
 
 const ProductDetailSheet = () => {
     const { selectedProduct, isOpen, closeProduct } = useProductDetail();
-    const { cart, cartCount, addToCart, updateQuantity, removeFromCart, cartTotal } = useCart();
+    const { cart, cartCount, addToCart, updateQuantity, removeFromCart, cartTotal, isStoreOpen = true, storeClosedMessage = '' } = useCart();
     const { toggleWishlist: toggleWishlistGlobal, isInWishlist } = useWishlist();
     const { showToast } = useToast();
     const { settings } = useSettings();
@@ -317,6 +317,10 @@ const ProductDetailSheet = () => {
     };
 
     const handleAddToCart = () => {
+        if (!isStoreOpen) {
+            showToast(storeClosedMessage || 'Store is currently closed.', 'error');
+            return;
+        }
         addToCart({
             ...selectedProduct,
             variantSku: String(selectedVariant?.sku || selectedVariant?.name || "").trim(),
@@ -609,13 +613,16 @@ const ProductDetailSheet = () => {
                                                         </div>
                                                     ) : (
                                                     <motion.button
-                                                        whileHover={{ scale: 1.02, y: -2 }}
-                                                        whileTap={{ scale: 0.98 }}
+                                                        whileHover={isStoreOpen ? { scale: 1.02, y: -2 } : undefined}
+                                                        whileTap={isStoreOpen ? { scale: 0.98 } : undefined}
                                                         onClick={handleAddToCart}
-                                                        className="bg-gradient-to-r from-primary to-[var(--brand-400)] text-white h-12 px-8 rounded-xl font-black text-[13px] flex items-center gap-2 shadow-lg shadow-brand-100 hover:shadow-brand-200 transition-all uppercase tracking-widest border border-white/20"
+                                                        disabled={!isStoreOpen}
+                                                        className={isStoreOpen
+                                                            ? "bg-gradient-to-r from-primary to-[var(--brand-400)] text-white h-12 px-8 rounded-xl font-black text-[13px] flex items-center gap-2 shadow-lg shadow-brand-100 hover:shadow-brand-200 transition-all uppercase tracking-widest border border-white/20"
+                                                            : "bg-slate-200 text-slate-500 h-12 px-8 rounded-xl font-black text-[13px] flex items-center gap-2 uppercase tracking-widest border border-slate-300 cursor-not-allowed"}
                                                     >
                                                         <ShoppingBag size={16} strokeWidth={3} />
-                                                        Add to Cart
+                                                        {isStoreOpen ? "Add to Cart" : "Store Closed"}
                                                     </motion.button>
                                                     )}
                                                 </div>
@@ -1225,13 +1232,16 @@ const ProductDetailSheet = () => {
                                     </div>
                                 ) : (
                                     <motion.button
-                                        whileHover={{ scale: 1.01 }}
-                                        whileTap={{ scale: 0.97 }}
+                                        whileHover={isStoreOpen ? { scale: 1.01 } : undefined}
+                                        whileTap={isStoreOpen ? { scale: 0.97 } : undefined}
                                         onClick={handleAddToCart}
-                                        className="flex-1 bg-[#FF8200] text-white h-14 rounded-[20px] font-bold text-sm flex items-center justify-between px-6 shadow-xl shadow-brand-100 transition-all border border-white/20"
+                                        disabled={!isStoreOpen}
+                                        className={isStoreOpen
+                                            ? "flex-1 bg-[#FF8200] text-white h-14 rounded-[20px] font-bold text-sm flex items-center justify-between px-6 shadow-xl shadow-brand-100 transition-all border border-white/20"
+                                            : "flex-1 bg-slate-200 text-slate-500 h-14 rounded-[20px] font-bold text-sm flex items-center justify-center px-6 border border-slate-300 cursor-not-allowed"}
                                     >
-                                        <span className="uppercase tracking-wider font-extrabold text-[13px]">Add to Cart</span>
-                                        <span className="text-sm font-black">₹{selectedVariant?.salePrice || selectedVariant?.price || selectedProduct.price}</span>
+                                        <span className="uppercase tracking-wider font-extrabold text-[13px]">{isStoreOpen ? "Add to Cart" : "Store Closed"}</span>
+                                        {isStoreOpen && <span className="text-sm font-black">₹{selectedVariant?.salePrice || selectedVariant?.price || selectedProduct.price}</span>}
                                     </motion.button>
                                 )}
                             </div>

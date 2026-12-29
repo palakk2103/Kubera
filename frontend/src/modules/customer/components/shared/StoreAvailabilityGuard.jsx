@@ -41,7 +41,7 @@ function parseMinutes(timeStr) {
   return h * 60 + m;
 }
 
-function computeLocalStoreStatus(settings) {
+export function computeLocalStoreStatus(settings) {
   if (settings?.storeStatus && typeof settings.storeStatus.isOpen === "boolean") {
     return settings.storeStatus;
   }

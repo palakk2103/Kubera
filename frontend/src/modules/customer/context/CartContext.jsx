@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
 import { customerApi } from "../services/customerApi";
 import { useAuth } from "../../../core/context/AuthContext";
+import { useSettings } from "../../../core/context/SettingsContext";
+import { computeLocalStoreStatus } from "../components/shared/StoreAvailabilityGuard";
 import { getJSON, setJSON, remove as removeStorage, STORAGE_KEYS } from "@core/utils/storage";
 
 const CartContext = createContext(null);
@@ -18,6 +21,10 @@ export const useCart = () => useContext(CartContext);
 
 export const CartProvider = ({ children }) => {
   const { isAuthenticated } = useAuth();
+  const { settings } = useSettings();
+  const storeStatus = useMemo(() => computeLocalStoreStatus(settings), [settings]);
+  const isStoreOpen = storeStatus?.isOpen !== false;
+  const storeClosedMessage = storeStatus?.message || "Store is currently closed.";
   const [cart, setCart] = useState(() => loadGuestCart());
 
   const [loading, setLoading] = useState(false);
@@ -128,6 +135,10 @@ export const CartProvider = ({ children }) => {
   }, [cart, isAuthenticated]);
 
   const addToCart = async (product) => {
+    if (!isStoreOpen) {
+      toast.error(storeClosedMessage);
+      return false;
+    }
     const variantSku = String(product?.variantSku || product?.variantName || "").trim();
     const id = product.id || product._id;
     const key = `${id}::${variantSku || ""}`;
@@ -302,8 +313,11 @@ export const CartProvider = ({ children }) => {
     cartTotal,
     cartCount,
     loading,
+    isStoreOpen,
+    storeClosedMessage,
+    storeStatus,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [cart, cartTotal, cartCount, loading]);
+  }), [cart, cartTotal, cartCount, loading, isStoreOpen, storeClosedMessage, storeStatus]);
 
   return (
     <CartContext.Provider value={cartValue}>

@@ -26,7 +26,7 @@ function ProductCardComponent({
 }) {
   const { toggleWishlist: toggleWishlistGlobal, isInWishlist } =
     useWishlist();
-    const { cart, addToCart, updateQuantity, removeFromCart } = useCart();
+    const { cart, addToCart, updateQuantity, removeFromCart, isStoreOpen = true, storeClosedMessage = '' } = useCart();
     const { showToast } = useToast();
     const { animateAddToCart, animateRemoveFromCart } = useCartAnimation();
 
@@ -310,8 +310,13 @@ function ProductCardComponent({
                 ) : (
                   <button
                     onClick={handleAddToCart}
-                    className="w-7.5 h-7.5 rounded-full bg-[#FF8200] hover:bg-[#FF8200]/95 text-white flex items-center justify-center font-extrabold text-base shadow-2xs hover:scale-105 active:scale-90 transition-all"
-                    title="Add to Cart"
+                    disabled={!isStoreOpen}
+                    className={`w-7.5 h-7.5 rounded-full flex items-center justify-center font-extrabold text-base shadow-2xs transition-all ${
+                      isStoreOpen
+                        ? "bg-[#FF8200] hover:bg-[#FF8200]/95 text-white hover:scale-105 active:scale-90"
+                        : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                    }`}
+                    title={isStoreOpen ? "Add to Cart" : (storeClosedMessage || "Store is currently closed")}
                   >
                     <Plus size={16} strokeWidth={3.5} />
                   </button>
